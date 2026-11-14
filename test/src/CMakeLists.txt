@@ -1,9 +1,11 @@
 target_sources(app PRIVATE ./main.c)
 
-add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_REFEREE referee)
-add_subdirectory(b2b)
 add_subdirectory(motors)
-add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_COMMUNICATOR communicator)
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SENSORS sensors)
 
+add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_GIMBAL gimbal)
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SHOOTER shooter_interfaces)
+
+add_subdirectory(b2b)
+add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_COMMUNICATOR communicator)
+add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_REFEREE referee)
