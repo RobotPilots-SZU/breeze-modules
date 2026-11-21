@@ -22,5 +22,6 @@ if(CONFIG_BREEZE_MODULES)
   add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_COMMUNICATOR modules/communicator)
   add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SENSORS modules/sensors)
   # add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_GIMBAL  modules/gimbal)
-  # add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SHOOTER modules/shooter)
+  add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SHOOTER modules/shooter)
+
 endif()
