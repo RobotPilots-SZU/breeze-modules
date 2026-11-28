@@ -18,6 +18,6 @@ rsource "modules/communicator/Kconfig"
 rsource "modules/msgpipe/Kconfig"
 rsource "modules/sensors/Kconfig"
 # rsource "modules/gimbal/Kconfig"
-# rsource "modules/shooter/Kconfig"
+rsource "modules/shooter/Kconfig"
 
 endif # BREEZE_MODULES
