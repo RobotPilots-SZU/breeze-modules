@@ -163,10 +163,7 @@ private:
 		std::uint8_t RetryCount{};                  ///< 本轮清堵中重载再次堵转的次数
 	};
 
-	FeedConfig _config;       ///< 拨盘配置
-	robotpilots::algorithm::Pid<float> _positionPid;
-	robotpilots::algorithm::Pid<float> _positionSpeedPid;
-	robotpilots::algorithm::Pid<float> _speedPid;
+	FeedConfig _config;       ///< 拨盘配置, PID 增益与积分状态都在 _config 的三环里
 	ControlInfo _controlInfo; ///< 跨周期状态
 	FeedInfo _info;           ///< 对外状态
 	float _output{};          ///< 本周期电机力矩指令(N·m)
