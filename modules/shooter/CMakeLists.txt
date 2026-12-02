@@ -13,8 +13,9 @@ target_include_directories(breeze_shooter
 		"src"
 )
 target_link_libraries(breeze_shooter
-    PRIVATE
+    PUBLIC
         ramenx
+        breeze::module::models
         robotpilots::algorithm
         breeze::module::models
 )
