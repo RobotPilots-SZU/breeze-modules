@@ -112,8 +112,7 @@ private:
 	 */
 	float PolarityCheck() const;
 
-	FricConfig _config;       ///< 摩擦轮配置
-	robotpilots::algorithm::Pid<float> _speedPid;
+	FricConfig _config;       ///< 摩擦轮配置, PID 增益与积分状态都在 _config.Pid 里
 	FricInfo _info;           ///< 实际状态
 	float _output;            ///< 本周期力矩指令(N·m)
 };

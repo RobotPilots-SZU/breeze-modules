@@ -17,6 +17,7 @@
 #include <etl/array.h>
 #include <etl/span.h>
 #include <etl/variant.h>
+#include <robotpilots/algorithm/pid.hpp>
 
 namespace breeze::shooter
 {
@@ -33,19 +34,15 @@ enum class MotorDirection : std::uint8_t
 };
 
 /**
- * @brief PID 系数、输入死区、积分分离与限幅配置
- *
+ * @brief PID 配置: 算法库 PID 本体与输出限幅
+ * @note 增益与积分/微分状态都在 Pid 里, 在线修改 Pid._config 即生效.
+ *       Pid 的 IntegralLimit 直接参与内部 clamp(value, -limit, limit),
+ *       填 0 会把积分永久压成 0; 需要不限幅必须填 std::numeric_limits<float>::infinity().
  */
 struct PidConfig
 {
-	float Kp; ///< 比例系数
-	float Ki; ///< 积分系数, 积分累计按秒计算
-	float Kd; ///< 微分系数, 误差变化率按秒计算
-
-	float InputDeadband;           ///< 误差幅值小于该值时按零处理
-	float MaxOutput;               ///< 输出幅值上限, 0 表示不限幅; 速度环为 N·m, 拨盘位置环为 °/s
-	float MaxIntegral;             ///< 误差积分累计量上限(误差·s), 非 Iout 上限; 0 表示不限幅
-	float InputIntegralSeparation; ///< 误差幅值超过该值时清零积分累计量; 0 表示关闭积分分离
+	robotpilots::algorithm::Pid<float> Pid{{}}; ///< PID 本体, 保存增益(Kp/Ki/Kd)与积分/微分状态
+	float MaxOutput{};                          ///< 输出幅值上限, 0 表示不限幅; 速度环为 N·m, 拨盘位置环为 °/s
 };
 
 /**
