@@ -27,10 +27,7 @@ float WrapAngle(float angle)
 } // namespace
 
 Feed::Feed(const FeedConfig& config)
-    : _config(config),
-      _positionPid(MakePid(config.PositionPid)),
-      _positionSpeedPid(MakePid(config.PositionSpeedPid)),
-      _speedPid(MakePid(config.SpeedPid))
+    : _config(config)
 {
 	assert(_config.Direction != MotorDirection::None);
 #ifndef NDEBUG
@@ -210,9 +207,9 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		return;
 	}
 
-	_positionPid.Reset();
-	_positionSpeedPid.Reset();
-	_speedPid.Reset();
+	_config.PositionPid.Pid.Reset();
+	_config.PositionSpeedPid.Pid.Reset();
+	_config.SpeedPid.Pid.Reset();
 	_controlInfo.RecoveryElapsedMs = 0.0f;
 	_controlInfo.ShootElapsedMs = 0.0f;
 	_info.State = nextState;
@@ -237,13 +234,12 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 	}
 	else
 	{
-		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtMs, _positionPid);
+		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtMs);
 	}
 
 	const bool speedControl = _info.State == FeedState::Init || _info.State == FeedState::RepeatShoot;
-	const auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
-	auto& speedPid = speedControl ? _speedPid : _positionSpeedPid;
-	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtMs, speedPid);
+	auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
+	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtMs);
 }
 
 float Feed::SelectAbsolutePosition(float angle, PositionSelection selection) const
@@ -322,9 +318,9 @@ int Feed::DirectionSign() const { return _config.Direction == MotorDirection::Re
 
 void Feed::Reset()
 {
-	_positionPid.Reset();
-	_positionSpeedPid.Reset();
-	_speedPid.Reset();
+	_config.PositionPid.Pid.Reset();
+	_config.PositionSpeedPid.Pid.Reset();
+	_config.SpeedPid.Pid.Reset();
 	_controlInfo = {};
 	_info.State = FeedState::Sleep;
 	_output = 0.0f;
