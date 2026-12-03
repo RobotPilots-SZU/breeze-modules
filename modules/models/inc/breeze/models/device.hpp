@@ -65,10 +65,10 @@ struct ImuBodyReport
 struct MotorReport
 {
 	/**
-	 * @brief 多圈编码角度值, 来自编码器, 跟随编码器零点
+	 * @brief 多圈编码角度值，来自编码器，跟随编码器零点
 	 *
 	 */
-	Degree<float> Angle;
+	MultiTurnDegree<float> Angle;
 	/**
 	 * @brief 转速
 	 *
@@ -93,9 +93,9 @@ struct MotorReport
  * @note 目前计划是优先使用电机驱动的目标控制方式, 如果没有, 才走软件Pid走扭矩
  *
  */
-struct MotorControl : public etl::variant<NewtonMeter<float>, Degree<float>, Rpm<float>>
+struct MotorControl : public etl::variant<NewtonMeter<float>, MultiTurnDegree<float>, Rpm<float>>
 {
-	using Base = etl::variant<NewtonMeter<float>, Degree<float>, Rpm<float>>;
+	using Base = etl::variant<NewtonMeter<float>, MultiTurnDegree<float>, Rpm<float>>;
 	using Base::variant;
 	using Base::operator=;
 	bool operator==(const MotorControl&) const = default;
@@ -108,12 +108,12 @@ struct MotorControl : public etl::variant<NewtonMeter<float>, Degree<float>, Rpm
 	constexpr auto* Torque() const noexcept { return etl::get_if<NewtonMeter<float>>(this); }
 
 	/**
-	 * @brief 目标角度
+	 * @brief 目标多圈角度
 	 * @return 角度指针, 可空
 	 *
 	 */
-	constexpr auto* Angle() noexcept { return etl::get_if<Degree<float>>(this); }
-	constexpr auto* Angle() const noexcept { return etl::get_if<Degree<float>>(this); }
+	constexpr auto* Angle() noexcept { return etl::get_if<MultiTurnDegree<float>>(this); }
+	constexpr auto* Angle() const noexcept { return etl::get_if<MultiTurnDegree<float>>(this); }
 
 	/**
 	 * @brief 目标转速
