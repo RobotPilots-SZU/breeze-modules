@@ -1,6 +1,4 @@
 // NOLINTBEGIN(readability-magic-numbers)
-#include <zephyr/ztest.h>
-
 #include <breeze/referee/module.h>
 
 #include <etl/span.h>
@@ -10,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <zephyr/ztest.h>
 
 namespace
 {
