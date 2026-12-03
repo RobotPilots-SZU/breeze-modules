@@ -11,130 +11,134 @@
 #pragma once
 
 #include "breeze/models/unit.hpp"
-#include "chassis.hpp"
-#include "chassis_motor.hpp"
+#include "config.hpp"
 #include "robotpilots/algorithm/pid.hpp"
 #include <array>
-#include <breeze/models/device.hpp>
-#include <span>
+#include <etl/span.h>
 
 namespace breeze::chassis::mec
 {
-
-#pragma region Config
+#pragma region WaitForModel
 
 /**
- * @brief 全向轮底盘配置
+ * @brief 电机速度(rpm/min)
  *
  */
-class Config
+struct MotorSpeed
 {
-public:
-	/**
-	 * @brief 电机位置
-	 *
-	 */
-	enum class MotorPosition : std::uint8_t
-	{
-		Unknown = 0,
-
-		LeftFront,   // 左前
-		LeftBehind,  // 左后
-		RightFront,  // 右前
-		RightBehind, // 右后
-	};
-
-	/**
-	 * @brief 底盘电机配置
-	 *
-	 */
-	class Motor
-	{
-	public:
-		struct MotorConfig
-		{
-			MotorPosition Position;                         // 电机位置
-			breeze::chassis::motor::Role::Wheel WheelMotor; // 电机信息
-		};
-
-		/**
-		 * @brief Construct a new Motor object
-		 *
-		 * @param config
-		 */
-		Motor(const MotorConfig& config);
-
-		/** @brief 获取电机位置及参数的只读引用 */
-		const MotorConfig& GetConfig() const;
-
-		/**
-		 * @brief 机械模式pid计算
-		 * @param error 误差
-		 * @param dt 采样周期（秒）
-		 * @return 机械模式pid输出
-		 */
-		float MecPidUpdate(float error, float dt);
-
-		/**
-		 * @brief 陀螺仪模式pid计算
-		 * @param error 误差
-		 * @param dt 采样周期（秒）
-		 * @return 陀螺仪模式pid输出
-		 */
-		float GyroPidUpdate(float error, float dt);
-
-	private:
-		MotorConfig _config;
-		robotpilots::algorithm::Pid<float> _mecPid;
-		robotpilots::algorithm::Pid<float> _imuPid;
-	};
-
-	/**
-	 * @brief 传入电机配置信息
-	 *
-	 * @param motor 电机配置信息
-	 */
-	void SetMotorConfig(std::span<Motor, 4> motor);
+	float RpmSpeed;
 };
 
-class Control
+/**
+ * @brief 电机控制力矩(N*m)
+ *
+ */
+struct MotorControlTorque
+{
+	float Torque;
+};
+
+#pragma endregion
+
+#pragma region config
+
+/**
+ * @brief 电机位置
+ *
+ */
+enum class MotorPosition : std::uint8_t
+{
+	Unknown = 0,
+
+	LeftFront,   // 左前
+	LeftBehind,  // 左后
+	RightFront,  // 右前
+	RightBehind, // 右后
+};
+
+/**
+ * @brief 电机配置
+ *
+ */
+struct MotorConfig
+{
+	MotorPosition Position1;                  // 电机位置
+	breeze::chassis::WheelConfig WheelMotor1; // 电机信息
+};
+
+/**
+ * @brief 底盘电机反馈
+ *
+ */
+struct MotorReport
+{
+	MotorPosition Position; // 位置
+	MotorSpeed Speed;       // 反馈
+};
+
+/**
+ * @brief 底盘电机输出
+ *
+ */
+struct MotorOutput
+{
+	MotorPosition Position;    // 位置
+	MotorControlTorque Torque; // 力矩
+};
+
+#pragma endregion
+
+#pragma region control
+
+/**
+ * @brief 底盘电机控制大杂烩
+ *
+ */
+class Motor
 {
 public:
-	/**
-	 * @brief 底盘电机反馈
-	 *
-	 */
-	struct MotorReport
-	{
-		Config::MotorPosition Position;     // 位置
-		breeze::models::MotorReport Report; // 反馈
-	};
+	// 电机配置
+	std::array<MotorConfig, 4> Config;
 
 	/**
-	 * @brief 底盘电机输出
+	 * @brief Construct a new Motor object
+	 * @note 电机初始化
+	 *
+	 * @param config 底盘电机配置
+	 */
+	Motor(etl::span<MotorConfig, 4>& config);
+
+	/**
+	 * @brief pid计算
+	 * @param error 误差
+	 * @param dt 采样周期（秒）
+	 * @return 机械模式pid输出
+	 */
+	float PidUpdate(float error, float dt);
+
+	/**
+	 * @brief 重置pid内部状态
 	 *
 	 */
-	struct MotorOutput
-	{
-		Config::MotorPosition Position;      // 位置
-		breeze::models::MotorControl Torque; // 力矩
-	};
+	void PidReset();
 
 	/**
 	 * @brief 底盘电机输出更新
 	 *
 	 * @param target 底盘目标速度
-	 * @param mode 底盘模式
 	 * @param report 电机反馈
 	 * @param period 采样周期（秒）
 	 * @return std::array<MotorOutput, 4>
 	 */
-	std::array<MotorOutput, 4> MotorOutputUpdate(
-	    breeze::chassis::Control::Target& target,
-	    breeze::chassis::Control::Mode mode,
+	std::array<MotorOutput, 4> OutputUpdate(
+	    breeze::chassis::Target& target,
 	    std::span<const MotorReport, 4> report,
 	    breeze::models::Seconds<float> period
 	);
+
+private:
+	MotorConfig _config;
+	robotpilots::algorithm::Pid<float> _pid;
 };
 
 #pragma endregion

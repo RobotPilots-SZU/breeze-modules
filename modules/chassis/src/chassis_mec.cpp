@@ -9,13 +9,6 @@ namespace breeze::chassis::mec
 
 #pragma region Storage
 
-// 麦轮底盘各种电机数量
-breeze::chassis::Config::MotorNumber Omni{
-    .Wheel = 4,
-    .Steering = 0,
-    .Joint = 0,
-};
-
 // 电机信息
 std::span<Config::Motor> MotorInfo{};
 
