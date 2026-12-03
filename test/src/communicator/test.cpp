@@ -1,18 +1,16 @@
 // NOLINTBEGIN(readability-magic-numbers)
-#include <zephyr/ztest.h>
-
-#include <breeze/communicator/module.hpp>
-
-#include <pb_decode.h>
-#include <pb_encode.h>
-#include <ramen.hpp>
-#include <robotpilots/proto/toplevel/universal_message.pb.h>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
+
+#include <breeze/communicator/module.hpp>
+#include <pb_decode.h>
+#include <pb_encode.h>
+#include <ramen.hpp>
+#include <robotpilots/proto/toplevel/universal_message.pb.h>
+#include <zephyr/ztest.h>
 
 namespace
 {
