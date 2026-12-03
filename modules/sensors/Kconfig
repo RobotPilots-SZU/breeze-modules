@@ -1,0 +1,9 @@
+# Copyright (c) 2026 RobotPilots-SZU
+# SPDX-License-Identifier: Apache-2.0
+
+config BREEZE_MODULE_SENSORS
+	bool "Sensors module"
+	depends on CPP
+	depends on SENSOR
+	help
+	  Wraps sensor devices and exposes typed dataflow ports for IMU attitude.
