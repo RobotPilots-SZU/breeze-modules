@@ -56,36 +56,6 @@ struct ImuBodyReport
 
 #pragma endregion
 
-#pragma region Encoder
-/**
- * @brief 编码器(电机)值. 编码区间为 [0,Bound]
- */
-struct EncoderReport
-{
-	/**
-	 * @brief 当前编码值
-	 *
-	 */
-	std::uint16_t Encode;
-	bool operator==(const EncoderReport&) const = default;
-};
-
-/**
- * @brief 编码器参数
- *
- */
-struct EncoderParam
-{
-	/**
-	 * @brief 编码区间. 表示编码区间为 [0, Bound]
-	 *
-	 */
-	std::uint16_t Bound;
-	bool operator==(const EncoderParam&) const = default;
-};
-
-#pragma endregion
-
 #pragma region Motor
 
 /**
@@ -95,12 +65,7 @@ struct EncoderParam
 struct MotorReport
 {
 	/**
-	 * @brief 编码值
-	 *
-	 */
-	EncoderReport Encoder;
-	/**
-	 * @brief 角度值
+	 * @brief 多圈编码角度值, 来自编码器, 跟随编码器零点
 	 *
 	 */
 	Degree<float> Angle;
@@ -109,6 +74,11 @@ struct MotorReport
 	 *
 	 */
 	Rpm<float> Speed;
+	/**
+	 * @brief 当前输出扭矩
+	 *
+	 */
+	NewtonMeter<float> Torque;
 	/**
 	 * @brief 温度
 	 *
@@ -120,16 +90,38 @@ struct MotorReport
 
 /**
  * @brief 电机控制指令
+ * @note 目前计划是优先使用电机驱动的目标控制方式, 如果没有, 才走软件Pid走扭矩
  *
  */
-struct MotorControl
+struct MotorControl : public etl::variant<NewtonMeter<float>, Degree<float>, Rpm<float>>
 {
+	using Base = etl::variant<NewtonMeter<float>, Degree<float>, Rpm<float>>;
+	using Base::variant;
+	using Base::operator=;
+	bool operator==(const MotorControl&) const = default;
 	/**
 	 * @brief 输出扭矩
+	 * @return 扭矩指针, 可空
 	 *
 	 */
-	NewtonMeter<float> Torque;
-	bool operator==(const MotorControl&) const = default;
+	constexpr auto* Torque() noexcept { return etl::get_if<NewtonMeter<float>>(this); }
+	constexpr auto* Torque() const noexcept { return etl::get_if<NewtonMeter<float>>(this); }
+
+	/**
+	 * @brief 目标角度
+	 * @return 角度指针, 可空
+	 *
+	 */
+	constexpr auto* Angle() noexcept { return etl::get_if<Degree<float>>(this); }
+	constexpr auto* Angle() const noexcept { return etl::get_if<Degree<float>>(this); }
+
+	/**
+	 * @brief 目标转速
+	 * @return 转速指针, 可空
+	 *
+	 */
+	constexpr auto* Speed() noexcept { return etl::get_if<Rpm<float>>(this); }
+	constexpr auto* Speed() const noexcept { return etl::get_if<Rpm<float>>(this); }
 };
 
 #pragma endregion
