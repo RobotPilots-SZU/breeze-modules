@@ -67,7 +67,7 @@ struct Watt
 };
 
 /**
- * @brief 角度. 不加说明则规定为顺时针转动, 范围 0~360度.
+ * @brief 单圈角度，单位为度，范围为 [0, 360).
  *
  * @tparam T
  */
@@ -76,6 +76,18 @@ struct Degree
 {
 	T Value;
 	bool operator==(const Degree&) const = default;
+};
+
+/**
+ * @brief 多圈角度，单位为度，可为负值或超过一圈。
+ *
+ * 该类型用于相对于编码器零点的累计机械角度，不与单圈 Degree 隐式兼容。
+ */
+template <typename T>
+struct MultiTurnDegree
+{
+	T Value;
+	bool operator==(const MultiTurnDegree&) const = default;
 };
 
 /**
