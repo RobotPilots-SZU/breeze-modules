@@ -15,6 +15,7 @@
 #include "shooter.hpp"
 
 #include <atomic>
+#include <cmath>
 
 namespace breeze::shooter
 {
@@ -49,9 +50,17 @@ struct Module<FricCount>::Impl
 		for (std::size_t i = 0; i < FricCount; ++i)
 		{
 			input.FricTargetSpeeds[i] = FricTargetSpeeds[i].load(std::memory_order_relaxed);
-			module.In.FricFeedback[i](input.FricFeedbacks[i]);
+			breeze::models::MotorReport report{};
+			module.In.FricFeedback[i](report);
+			input.FricFeedbacks[i].Speed = report.Speed.Value;
+			module.In.FricStuck[i](input.FricFeedbacks[i].Stuck);
 		}
-		module.In.FeedFeedback(input.Feed);
+		breeze::models::MotorReport feedReport{};
+		module.In.FeedFeedback(feedReport);
+		input.Feed.Speed = feedReport.Speed.Value;
+		const float angle = std::fmod(feedReport.Angle.Value, 360.0f);
+		input.Feed.Angle = angle < 0.0f ? angle + 360.0f : angle;
+		module.In.FeedStuck(input.Feed.Stuck);
 		Controller.Update(input, dtMs);
 		for (std::size_t i = 0; i < FricCount; ++i)
 		{
@@ -63,17 +72,20 @@ struct Module<FricCount>::Impl
 
 template <std::size_t FricCount>
 Module<FricCount>::Module(const ShooterConfig<FricCount>& config)
+	: Module(config, std::make_index_sequence<FricCount>{})
+{}
+
+template <std::size_t FricCount>
+template <std::size_t... Indices>
+Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_sequence<Indices...>)
     : In{
-          .Tick = [this](const float& dtMs) { _impl->Update(*this, dtMs); },
+          .Tick = [this](const breeze::models::MilliSeconds<float>& dtMs) { _impl->Update(*this, dtMs.Value); },
           .Command = [this](const breeze::models::FiringIntent& command) { _impl->Command.store(command, std::memory_order_relaxed); },
-          .FricTargetSpeeds = [this](const etl::array<float, FricCount>& speeds) {
-	          for (std::size_t i = 0; i < FricCount; ++i)
-	          {
-		          _impl->FricTargetSpeeds[i].store(speeds[i], std::memory_order_relaxed);
-	          }
-          },
+          .FricTargetSpeeds = {{[this](const breeze::models::Rpm<float>& speed) {
+	          _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
+          }...}},
           .FeedTargetSpeed =
-              [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); }
+              [this](const breeze::models::Rpm<float>& speed) { _impl->FeedTargetSpeed.store(speed.Value, std::memory_order_relaxed); }
       }
 {
 	static Impl impl(config);
