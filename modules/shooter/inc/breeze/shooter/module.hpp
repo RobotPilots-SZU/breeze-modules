@@ -12,12 +12,13 @@
 
 #pragma once
 
-#include <breeze/models/control.hpp>
 #include "config.hpp"
-#include "io.hpp"
+#include <breeze/models/control.hpp>
+#include <breeze/models/device.hpp>
 #include <cstddef>
 #include <etl/array.h>
 #include <ramen.hpp>
+#include <utility>
 
 namespace breeze::shooter
 {
@@ -36,16 +37,20 @@ class Module
 public:
 	/**
 	 * @brief 发射模块输入
-	 * @note 用于存储发射模块的输入数据。
+	 * @note MotorReport 保留电机原始极性; 拨盘反馈须由提供方换算为拨盘输出轴坐标,
+	 *       保留标定零点, 角度可为多圈值, 模块内归一化至 [0, 360).
+	 *       堵转状态由设备层判断与解除.
 	 */
 	struct Input
 	{
-		ramen::Pushable<float> Tick;             ///< 每次推送执行一个控制周期, 输入为实际间隔(ms)
+		ramen::Pushable<breeze::models::MilliSeconds<float>> Tick; ///< 实际控制间隔(ms), 必须大于零
 		ramen::Pushable<breeze::models::FiringIntent> Command; ///< 默认为 Sleep; 由应用层决定唤醒、待命或发射
-		ramen::Pushable<etl::array<float, FricCount>> FricTargetSpeeds; ///< 摩擦轮目标转速(rpm)，正值
-		ramen::Pushable<float> FeedTargetSpeed;                         ///< 连发目标角速度(°/s), 正值，为零时暂停连发；
-		etl::array<ramen::Puller<breeze::shooter::FricFeedback>, FricCount> FricFeedback{}; ///< 摩擦轮反馈
-		ramen::Puller<breeze::shooter::FeedFeedback> FeedFeedback{};                        ///< 拨盘反馈
+		etl::array<ramen::Pushable<breeze::models::Rpm<float>>, FricCount> FricTargetSpeeds; ///< 逐轮目标转速大小, 非负
+		ramen::Pushable<breeze::models::Rpm<float>> FeedTargetSpeed; ///< 连发目标转速大小, 非负; 零值暂停连发
+		etl::array<ramen::Puller<breeze::models::MotorReport>, FricCount> FricFeedback{}; ///< 仅消费 Speed
+		ramen::Puller<breeze::models::MotorReport> FeedFeedback{}; ///< 仅消费拨盘输出轴 Angle、Speed
+		etl::array<ramen::Puller<bool>, FricCount> FricStuck{};
+		ramen::Puller<bool> FeedStuck{};
 	};
 
 	/**
@@ -74,6 +79,9 @@ public:
 	Module& operator=(Module&&) = delete;
 
 private:
+	template <std::size_t... Indices>
+	Module(const ShooterConfig<FricCount>& config, std::index_sequence<Indices...>);
+
 	struct Impl;
 	Impl* _impl{}; ///< 指向常驻的静态实现
 };
