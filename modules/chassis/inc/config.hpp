@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include <breeze/models/unit.hpp>
 #include <cstdint>
 
 namespace breeze::chassis
@@ -38,13 +39,23 @@ struct PidConfig
 #pragma region motor
 
 /**
- * @brief 电机转动正方向
+ * @brief 正方向
+ * @note 电机正方向：底盘向前移动时电机的转动方向
  *
  */
-enum class Direction : std::uint8_t
+enum class PositiveDirection : std::uint8_t
 {
 	Clockwise,        // 顺时针
 	CounterClockwise, // 逆时针
+};
+
+/**
+ * @brief 电机减速比
+ *
+ */
+struct MotorReductionRatio
+{
+	uint8_t ReductionRatio;
 };
 
 /**
@@ -53,7 +64,8 @@ enum class Direction : std::uint8_t
  */
 struct WheelConfig
 {
-	Direction Direction; // 电机转动正方向
+	PositiveDirection Direction;        // 电机转动正方向
+	MotorReductionRatio ReductionRatio; // 电机减速比
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 };
@@ -64,7 +76,8 @@ struct WheelConfig
  */
 struct SteeringConfig
 {
-	Direction Direction; // 电机转动正方向
+	PositiveDirection Direction;        // 电机转动正方向
+	MotorReductionRatio ReductionRatio; // 电机减速比
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 	// 角度环
@@ -77,7 +90,8 @@ struct SteeringConfig
  */
 struct JointConfig
 {
-	Direction Direction; // 电机转动正方向
+	PositiveDirection Direction;        // 电机转动正方向
+	MotorReductionRatio ReductionRatio; // 电机减速比
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 	// 角度环
@@ -89,35 +103,27 @@ struct JointConfig
 #pragma region chassis
 
 /**
- * @brief 小陀螺信息
+ * @brief 底盘基本信息
+ * @note 单位：米
  *
  */
-struct CycleConfig
+struct Config
 {
-	float Target;   // 小陀螺目标速度 m/s（逆时针为正）
-	float MaxSpeed; // 小陀螺最大速度
+	breeze::models::Meter<float> WheelRadius;   // 轮子半径
+	breeze::models::Meter<float> ChassisRadius; // 底盘半径
 };
 
 /**
- * @brief 底盘运动目标
+ * @brief 底盘运动速度
+ * @note 单位：米/秒
+ * @note 坐标系为相对于底盘的坐标系，与云台坐标系不同
  *
  */
-struct Target
+struct MoveSpeed
 {
-	float Vx;    // x方向速度（向右为正）
-	float Vy;    // y方向速度（向前为正）
-	float Cycle; // 小陀螺旋转速度（逆时针为正）
-};
-
-/**
- * @brief 底盘当前速度
- *
- */
-struct CurrentSpeed
-{
-	float Vx;    // X方向（向右为正）
-	float Vy;    // Y方向（向前为正）
-	float Cycle; // 小陀螺旋转速度（逆时针为正）
+	breeze::models::Meter<float> Vx;    // x方向速度（向右为正）
+	breeze::models::Meter<float> Vy;    // y方向速度（向前为正）
+	breeze::models::Meter<float> Cycle; // 小陀螺旋转速度（逆时针为正）
 };
 
 #pragma endregion
