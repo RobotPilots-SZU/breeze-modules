@@ -38,7 +38,7 @@ enum class FeedCommand : std::uint8_t
 struct FeedCmd
 {
 	FeedCommand Command{FeedCommand::Hold}; ///< 发射指令
-	float TargetSpeed{};                    ///< 连发目标转速(rpm), 拨弹方向为正
+	float TargetSpeed{};                    ///< 连发目标角速度(°/s), 拨弹方向为正
 };
 
 /**
