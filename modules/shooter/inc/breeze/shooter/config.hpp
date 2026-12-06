@@ -42,7 +42,7 @@ enum class MotorDirection : std::uint8_t
 struct PidConfig
 {
 	robotpilots::algorithm::Pid<float> Pid{{}}; ///< PID 本体, 保存增益(Kp/Ki/Kd)与积分/微分状态
-	float MaxOutput{};                          ///< 输出幅值上限, 0 表示不限幅; 速度环为 N·m, 拨盘位置环为 rpm
+	float MaxOutput{};                          ///< 输出幅值上限, 0 表示不限幅; 速度环为 N·m, 拨盘位置环为 °/s
 };
 
 /**
@@ -73,7 +73,7 @@ struct FricConfig
  */
 struct FeedResetConfig
 {
-	float ResetSpeed{};           ///< 唤醒复位速度(rpm), 必须非零; 负值为退弹方向
+	float ResetSpeed{};           ///< 唤醒复位速度(°/s), 必须非零; 负值为退弹方向
 	std::uint16_t ResetTimeOut{}; ///< 复位超时时间(ms)
 };
 
@@ -120,9 +120,9 @@ struct FeedShootConfig
 struct FeedConfig
 {
 	MotorDirection Direction;                            ///< 拨盘电机安装方向
-	PidConfig PositionPid;                               ///< 位置环配置, 输入角度误差(°), 输出目标转速(rpm)
-	PidConfig PositionSpeedPid;                          ///< 位置环的速度内环配置, 输入误差(rpm), 输出力矩(N·m)
-	PidConfig SpeedPid;                                  ///< 复位与连发使用的独立速度环配置, 输入误差(rpm), 输出力矩(N·m)
+	PidConfig PositionPid;                               ///< 位置环配置, 输入角度误差(°), 输出目标角速度(°/s)
+	PidConfig PositionSpeedPid;                          ///< 位置环的速度内环配置, 输入误差(°/s), 输出力矩(N·m)
+	PidConfig SpeedPid;                                  ///< 复位与连发使用的独立速度环配置, 输入误差(°/s), 输出力矩(N·m)
 	FeedPositionConfig Position{RelativeFeedPosition{}}; ///< 相对等距弹位或绝对单圈弹位表
 	FeedShootConfig Shoot;                               ///< 拨弹配置
 };
