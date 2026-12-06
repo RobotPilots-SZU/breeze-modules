@@ -32,7 +32,7 @@ struct Module<FricCount>::Impl
 	Shooter<FricCount> Controller;
 	std::atomic<breeze::models::FiringIntent> Command{breeze::models::FiringIntent::Sleep};
 	etl::array<std::atomic<float>, FricCount> FricTargetSpeeds{};
-	std::atomic<float> FeedTargetSpeed{};
+	std::atomic<float> FeedTargetSpeed{}; ///< 拨盘目标角速度(°/s)
 	explicit Impl(const ShooterConfig<FricCount>& config)
 	    : Controller(config)
 	{}
@@ -57,7 +57,7 @@ struct Module<FricCount>::Impl
 		}
 		breeze::models::MotorReport feedReport{};
 		module.In.FeedFeedback(feedReport);
-		input.Feed.Speed = feedReport.Speed.Value;
+		input.Feed.Speed = feedReport.Speed.Value * (360.0f/60.0f);
 		const float angle = std::fmod(feedReport.Angle.Value, 360.0f);
 		input.Feed.Angle = angle < 0.0f ? angle + 360.0f : angle;
 		module.In.FeedStuck(input.Feed.Stuck);
@@ -85,7 +85,7 @@ Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_seq
 	          _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
           }...}},
           .FeedTargetSpeed =
-              [this](const breeze::models::Rpm<float>& speed) { _impl->FeedTargetSpeed.store(speed.Value, std::memory_order_relaxed); }
+              [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); }
       }
 {
 	static Impl impl(config);

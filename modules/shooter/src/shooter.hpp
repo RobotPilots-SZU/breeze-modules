@@ -34,7 +34,7 @@ struct ShooterInput
 {
 	breeze::models::FiringIntent Command{breeze::models::FiringIntent::Sleep}; ///< Sleep 卸力, 其它命令唤醒并准备拨弹
 	etl::array<float, FricCount> FricTargetSpeeds{}; ///< 各轮目标转速大小(rpm), 非负
-	float FeedTargetSpeed{}; ///< 连发目标转速大小(rpm), 非负, 零值暂停连发
+	float FeedTargetSpeed{}; ///< 连发目标角速度大小(°/s), 非负, 零值暂停连发
 	FeedFeedback Feed{}; ///< 拨盘轴原始反馈与设备层堵转状态
 	etl::array<FricFeedback, FricCount> FricFeedbacks{}; ///< 各摩擦轮原始反馈与设备层堵转状态
 };
