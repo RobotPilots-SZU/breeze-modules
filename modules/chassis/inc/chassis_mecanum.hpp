@@ -77,7 +77,7 @@ public:
 	 * @param chassisConfig 底盘配置
 	 * @param motorConfig 底盘电机配置
 	 */
-	Control(Config& chassisConfig, MotorConfig& motorConfig);
+	Control(const Config& chassisConfig, const MotorConfig& motorConfig);
 
 	/**
 	 * @brief 底盘控制输入
@@ -91,10 +91,10 @@ public:
 	};
 
 	/**
-	 * @brief 重置pid内部状态
+	 * @brief 重置底盘内部状态
 	 *
 	 */
-	void PidReset();
+	void Reset();
 
 	/**
 	 * @brief 底盘控制接收接口
@@ -129,16 +129,23 @@ private:
 		robotpilots::algorithm::Pid<float> LeftBehind;
 		robotpilots::algorithm::Pid<float> RightFront;
 		robotpilots::algorithm::Pid<float> RightBehind;
+		void Reset()
+		{
+			LeftFront.Reset();
+			LeftBehind.Reset();
+			RightFront.Reset();
+			RightBehind.Reset();
+		}
 	} _pid; // 底盘电机pid控制器
 
-	struct MotorSpeedError // 底盘电机速度误差
+	struct MotorRpmError // 底盘电机转速误差（rpm）
 	{
 		float LeftFront;
 		float LeftBehind;
 		float RightFront;
 		float RightBehind;
 	};
-	MotorOutput PidUpdate(const MotorSpeedError& error, float dt); // 底盘pid解算
+	MotorOutput PidUpdate(const MotorRpmError& error, float dt); // 底盘pid解算
 
 	MoveSpeed SpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
 

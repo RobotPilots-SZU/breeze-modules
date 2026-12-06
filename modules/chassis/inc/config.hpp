@@ -48,24 +48,13 @@ enum class PositiveDirection : std::uint8_t
 	Clockwise,        // 顺时针
 	CounterClockwise, // 逆时针
 };
-
-/**
- * @brief 电机减速比
- *
- */
-struct MotorReductionRatio
-{
-	uint8_t ReductionRatio;
-};
-
 /**
  * @brief 轮毂电机
  *
  */
 struct WheelConfig
 {
-	PositiveDirection Direction;        // 电机转动正方向
-	MotorReductionRatio ReductionRatio; // 电机减速比
+	PositiveDirection Direction; // 电机转动正方向
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 };
@@ -76,8 +65,7 @@ struct WheelConfig
  */
 struct SteeringConfig
 {
-	PositiveDirection Direction;        // 电机转动正方向
-	MotorReductionRatio ReductionRatio; // 电机减速比
+	PositiveDirection Direction; // 电机转动正方向
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 	// 角度环
@@ -90,8 +78,7 @@ struct SteeringConfig
  */
 struct JointConfig
 {
-	PositiveDirection Direction;        // 电机转动正方向
-	MotorReductionRatio ReductionRatio; // 电机减速比
+	PositiveDirection Direction; // 电机转动正方向
 	// 速度环
 	PidConfig SpeedPid; // 速度环pid参数
 	// 角度环
