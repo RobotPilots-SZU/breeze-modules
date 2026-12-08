@@ -76,14 +76,17 @@ enum class ChassisControlMode : std::uint8_t
 };
 
 /**
- * @brief 底盘控制命令
- * @note TODO: 目前建模仅为临时表示, 后续根据底盘模块设计再做改动
+ * @brief 底盘运动控制
+ * @note Vec2: X x方向速度（向右为正）
+ *			   Y y方向速度（向前为正）
+ *		 Cycle: 小陀螺旋转速度（逆时针为正）
+ * @note 坐标系为相对于底盘的坐标系，与云台坐标系不同
  *
  */
 struct ChassisCmd : ControlCmd
 {
-	Vec2<std::int16_t> Speed;           ///< (右移速度, 前进速度) 的归一化矢量 max(int16) 表示满速
-	Degree<std::int16_t> RotationSpeed; ///< 旋转速度 的归一化标量. max(int16) 表示顺时针转满速.
+	Vec2<Meter<float>> Speed; ///< 底盘X，Y方向速度（米/秒）
+	Degree<float> Cycle;      ///< 小陀螺旋转速度（度/秒）
 	bool operator==(const ChassisCmd&) const = default;
 };
 
