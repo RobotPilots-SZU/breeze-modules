@@ -1,6 +1,6 @@
 /**
  * @file config.hpp
- * @author River-zzZ (silver250928@outlook.com)
+ * @author River-zzZ25 (silver250928@outlook.com)
  * @brief 底盘模块通用配置
  * @version 0.1.0
  * @date 2026-11-24
@@ -29,9 +29,9 @@ struct PidConfig
 	float Kd; // 微分系数
 
 	float InputDeadband;      // 输入死区, <= 0 表示不启用
-	float MaxOutput;          // 最大输出, <= 0 表示不限幅
 	float MaxIntegral;        // 最大积分, <= 0 表示不限幅
 	float IntegralSeparation; // 积分分离值, <= 0 表示不启用
+	float MaxOutput;          // 最大输出, <= 0 表示不限幅
 };
 
 #pragma endregion
@@ -97,20 +97,7 @@ struct JointConfig
 struct Config
 {
 	breeze::models::Meter<float> WheelRadius;   // 轮子半径
-	breeze::models::Meter<float> ChassisRadius; // 底盘半径
-};
-
-/**
- * @brief 底盘运动速度
- * @note 单位：米/秒
- * @note 坐标系为相对于底盘的坐标系，与云台坐标系不同
- *
- */
-struct MoveSpeed
-{
-	breeze::models::Meter<float> Vx;    // x方向速度（向右为正）
-	breeze::models::Meter<float> Vy;    // y方向速度（向前为正）
-	breeze::models::Meter<float> Cycle; // 小陀螺旋转速度（逆时针为正）
+	breeze::models::Meter<float> ChassisRadius; // 底盘旋转半径
 };
 
 #pragma endregion

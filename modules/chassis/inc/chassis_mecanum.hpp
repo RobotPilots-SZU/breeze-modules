@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "breeze/models/control.hpp"
 #include "breeze/models/device.hpp"
 #include "breeze/models/unit.hpp"
 #include "config.hpp"
@@ -34,31 +35,6 @@ struct MotorConfig
 	WheelConfig RightBehind; // 右后
 };
 
-/**
- * @brief 底盘电机反馈
- *
- */
-struct MotorReport
-{
-	breeze::models::MotorReport LeftFront;   // 左前
-	breeze::models::MotorReport LeftBehind;  // 左后
-	breeze::models::MotorReport RightFront;  // 右前
-	breeze::models::MotorReport RightBehind; // 右后
-};
-
-/**
- * @brief 底盘电机输出
- * @note 单位：扭矩 (N*m)
- *
- */
-struct MotorOutput
-{
-	breeze::models::NewtonMeter<float> LeftFront;   // 左前
-	breeze::models::NewtonMeter<float> LeftBehind;  // 左后
-	breeze::models::NewtonMeter<float> RightFront;  // 右前
-	breeze::models::NewtonMeter<float> RightBehind; // 右后
-};
-
 #pragma endregion
 
 #pragma region control
@@ -67,28 +43,17 @@ struct MotorOutput
  * @brief 底盘控制
  *
  */
-class Control
+class Module
 {
 public:
 	/**
-	 * @brief Construct a new Motor object
+	 * @brief Construct a new Module object
 	 * @note 底盘初始化
 	 *
 	 * @param chassisConfig 底盘配置
 	 * @param motorConfig 底盘电机配置
 	 */
-	Control(const Config& chassisConfig, const MotorConfig& motorConfig);
-
-	/**
-	 * @brief 底盘控制输入
-	 *
-	 */
-	struct ControlInput
-	{
-		MoveSpeed Target;                      // 底盘目标速度
-		MotorReport Report;                    // 底盘电机反馈
-		breeze::models::Seconds<float> Period; // 采样周期（秒）
-	};
+	Module(const Config& chassisConfig, const MotorConfig& motorConfig);
 
 	/**
 	 * @brief 重置底盘内部状态
@@ -97,38 +62,54 @@ public:
 	void Reset();
 
 	/**
-	 * @brief 底盘控制接收接口
+	 * @brief 底盘控制目标值接收接口
 	 *
-	 * @param ControlInput 底盘控制输入
-	 *
+	 * @param ChassisCmd 底盘运动速度目标
 	 */
-	ramen::Pushable<ControlInput> Input;
+	ramen::Pushable<models::ChassisCmd> Target;
+
+	/**
+	 * @brief 底盘电机反馈拉取接口
+	 *
+	 * @param MotorReport 电机的反馈
+	 */
+	ramen::Puller<models::MotorReport> LeftFrontReport;   // 左前
+	ramen::Puller<models::MotorReport> LeftBehindReport;  // 左后
+	ramen::Puller<models::MotorReport> RightFrontReport;  // 右前
+	ramen::Puller<models::MotorReport> RightBehindReport; // 右后
 
 	/**
 	 * @brief 推送电机输出接口
+	 * @note 麦轮底盘一般使用四个大疆电机，只支持力矩输出
 	 *
-	 * @param MotorOutput 底盘电机输出力矩
+	 * @param MotorControl 底盘电机控制
 	 */
-	ramen::Pusher<MotorOutput> MotorTorque;
+	ramen::Pusher<models::MotorControl> LeftFrontTorque;   // 左前
+	ramen::Pusher<models::MotorControl> LeftBehindTorque;  // 左后
+	ramen::Pusher<models::MotorControl> RightFrontTorque;  // 右前
+	ramen::Pusher<models::MotorControl> RightBehindTorque; // 右后
 
 	/**
 	 * @brief 推送底盘当前速度接口
 	 * @note 坐标系为相对于底盘的坐标系，与云台坐标系不同
 	 *
-	 * @param MoveSpeed 底盘当前速度
+	 * @param ChassisCmd 底盘当前速度
 	 *
 	 */
-	ramen::Pusher<MoveSpeed> CurrentSpeed;
+	ramen::Pusher<models::ChassisCmd> CurrentSpeed;
 
 private:
-	Config _chassisConfig;    // 底盘配置
-	MotorConfig _motorConfig; // 底盘电机配置
-	struct Pid
+	Config _chassisConfig;         // 底盘配置
+	MotorConfig _motorConfig;      // 底盘电机配置
+	std::int64_t _lastPidTime{-1}; // 上一次 pid 调用时间，-1 表示尚未建立计时基准
+
+	struct Pid // 底盘电机pid控制器
 	{
 		robotpilots::algorithm::Pid<float> LeftFront;
 		robotpilots::algorithm::Pid<float> LeftBehind;
 		robotpilots::algorithm::Pid<float> RightFront;
 		robotpilots::algorithm::Pid<float> RightBehind;
+
 		void Reset()
 		{
 			LeftFront.Reset();
@@ -136,24 +117,45 @@ private:
 			RightFront.Reset();
 			RightBehind.Reset();
 		}
-	} _pid; // 底盘电机pid控制器
+	} _pid;
 
+	struct WheelSpeed // 底盘轮子速度（以推动底盘前进为正）
+	{
+		models::Meter<float> LeftFront;
+		models::Meter<float> LeftBehind;
+		models::Meter<float> RightFront;
+		models::Meter<float> RightBehind;
+	};
 	struct MotorRpmError // 底盘电机转速误差（rpm）
 	{
-		float LeftFront;
-		float LeftBehind;
-		float RightFront;
-		float RightBehind;
+		models::Rpm<float> LeftFront;
+		models::Rpm<float> LeftBehind;
+		models::Rpm<float> RightFront;
+		models::Rpm<float> RightBehind;
 	};
-	MotorOutput PidUpdate(const MotorRpmError& error, float dt); // 底盘pid解算
 
-	MoveSpeed SpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
+	struct MotorReport // 底盘电机反馈
+	{
+		models::MotorReport LeftFront;   // 左前
+		models::MotorReport LeftBehind;  // 左后
+		models::MotorReport RightFront;  // 右前
+		models::MotorReport RightBehind; // 右后
+	};
+	struct MotorOutput // 底盘电机输出（N*m）
+	{
+		models::NewtonMeter<float> LeftFront;   // 左前
+		models::NewtonMeter<float> LeftBehind;  // 左后
+		models::NewtonMeter<float> RightFront;  // 右前
+		models::NewtonMeter<float> RightBehind; // 右后
+	};
 
-	void OutputUpdate(
-	    const MoveSpeed& target,
-	    const MotorReport& report,
-	    breeze::models::Seconds<float> period
-	); // 底盘电机输出更新
+	MotorOutput PidUpdate(const MotorRpmError& error); // 底盘pid解算
+
+	WheelSpeed MecSolve(const breeze::models::ChassisCmd& target) const; // 麦轮解算
+
+	models::ChassisCmd CurrentSpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
+
+	void OutputUpdate(const models::ChassisCmd& target); // 底盘电机输出更新
 };
 
 #pragma endregion
