@@ -1,8 +1,28 @@
-# Copyright (c) 2025 RobotPilots-SZU
+# Copyright (c) 2026 RobotPilots-SZU
 # SPDX-License-Identifier: Apache-2.0
 
 zephyr_library_named(breeze_module_chassis)
 
-zephyr_library_sources(chassis.cpp)
+target_include_directories(breeze_module_chassis
+    PUBLIC
+        inc
+    PRIVATE
+        src/internal
+)
 
-zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(breeze_module_chassis
+    PUBLIC
+        breeze::module::models
+)
+
+if(CONFIG_BREEZE_MODULE_CHASSIS_MECANUM)
+    zephyr_library_sources(
+        src/chassis_mecanum.cpp
+    )
+
+    target_link_libraries(breeze_module_chassis
+        PUBLIC
+            robotpilots::algorithm
+            ramenx
+    )
+endif()
