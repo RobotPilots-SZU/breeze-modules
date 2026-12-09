@@ -3,11 +3,17 @@
 
 menuconfig BREEZE_MODULE_CHASSIS
 	bool "Chassis modules"
+    depends on BLDCM
 
 if BREEZE_MODULE_CHASSIS
 
 config BREEZE_MODULE_CHASSIS_MECANUM
 	bool "Mecanum chassis"
+	depends on CPP && STD_CPP20
+	depends on ALGO && RAMENX
+
+config BREEZE_MODULE_CHASSIS_OMNI
+	bool "Omni chassis"
 	depends on CPP && STD_CPP20
 	depends on ALGO && RAMENX
 

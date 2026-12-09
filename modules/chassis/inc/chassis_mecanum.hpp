@@ -1,7 +1,7 @@
 /**
  * @file chassis_mecanum.hpp
  * @author River-zzZ (silver250928@outlook.com)
- * @brief 全向轮底盘模块相关配置定义
+ * @brief 麦轮底盘模块相关配置定义
  * @version 0.1.0
  * @date 2026-11-24
  *
