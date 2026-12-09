@@ -128,17 +128,17 @@ models::ChassisCmd Module::CurrentSpeedSolve(const MotorReport& report) const
 	        {
 	            .X =
 	                {SQRT2 *
-					 (-wheel.LeftFront.Value - wheel.RightFront.Value + wheel.LeftBehind.Value +
+					 (wheel.LeftFront.Value - wheel.RightFront.Value - wheel.LeftBehind.Value +
 					  wheel.RightBehind.Value) /
 					 4.0f},
 	            .Y =
 	                {SQRT2 *
-					 (-wheel.LeftFront.Value + wheel.RightFront.Value - wheel.LeftBehind.Value +
+					 (wheel.LeftFront.Value + wheel.RightFront.Value + wheel.LeftBehind.Value +
 					  wheel.RightBehind.Value) /
 					 4.0f},
 	        },
 	    .Cycle = {
-	        (wheel.LeftFront.Value + wheel.LeftBehind.Value + wheel.RightFront.Value + wheel.RightBehind.Value) /
+	        (-wheel.LeftFront.Value + wheel.RightFront.Value - wheel.LeftBehind.Value + wheel.RightBehind.Value) /
 	        (4.0f * _chassisConfig.ChassisRadius.Value * RADIANS_PER_DEGREE)
 	    },
 	};
@@ -154,16 +154,16 @@ Module::WheelSpeed Module::OmniSolve(const breeze::models::ChassisCmd& target) c
 	const float vy = target.Speed.Y.Value;
 	const float cycle = target.Cycle.Value * RADIANS_PER_DEGREE * _chassisConfig.ChassisRadius.Value;
 
-	// 对角线方向投影系数
 	constexpr float SQRT2 = std::numbers::sqrt2_v<float>;
 
 	return {
-	    .LeftFront = {(-vx - vy) / SQRT2 + cycle},
-	    .LeftBehind = {(vx - vy) / SQRT2 + cycle},
+	    .LeftFront = {(vx + vy) / SQRT2 - cycle},
+	    .LeftBehind = {(-vx + vy) / SQRT2 - cycle},
 	    .RightFront = {(-vx + vy) / SQRT2 + cycle},
 	    .RightBehind = {(vx + vy) / SQRT2 + cycle},
 	};
 }
+
 /**
  * @brief 底盘电机输出更新
  *
