@@ -108,7 +108,7 @@ struct MotorControl : public etl::variant<NewtonMeter<float>, MultiTurnDegree<fl
 	constexpr auto* Torque() const noexcept { return etl::get_if<NewtonMeter<float>>(this); }
 
 	/**
-	 * @brief 目标多圈角度
+	 * @brief 目标多圈角度；也支持用同一类型表示单圈目标。仅支持单圈的位置接口取等价圈内角，不保留圈数。
 	 * @return 角度指针, 可空
 	 *
 	 */

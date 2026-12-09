@@ -1,5 +1,6 @@
 add_library(motors_test OBJECT
 	./test.cpp
+	./control.cpp
 )
 target_link_libraries(motors_test
 	PRIVATE
