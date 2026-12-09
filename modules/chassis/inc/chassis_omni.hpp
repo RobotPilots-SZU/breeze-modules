@@ -1,6 +1,6 @@
 /**
  * @file chassis_omni.hpp
- * @author River-zzZ25 (silver250928@outlook.com))
+ * @author River-zzZ25 (silver250928@outlook.com)
  * @brief 全向轮底盘模块相关配置定义
  * @version 0.1
  * @date 2026-12-09
@@ -80,7 +80,7 @@ public:
 
 	/**
 	 * @brief 推送电机输出接口
-	 * @note 麦轮底盘一般使用四个大疆电机，只支持力矩输出
+	 * @note 全向轮底盘一般使用四个大疆电机，只支持力矩输出
 	 *
 	 * @param MotorControl 底盘电机控制
 	 */
