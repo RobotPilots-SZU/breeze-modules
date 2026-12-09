@@ -16,6 +16,7 @@ target_include_directories(breeze_module_motors
 target_link_libraries(breeze_module_motors
     PRIVATE
         robotpilots::algorithm
+	PUBLIC
 		ramenx
 		breeze::module::models
 )

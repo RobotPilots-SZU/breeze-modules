@@ -26,7 +26,8 @@ twister-out.*/
 .DS_Store
 Thumbs.db
 
-/zephyr-extras
+zephyr-extras/*
+!zephyr-extras/breeze
 
 .direnv
 result

@@ -2,78 +2,75 @@
 
 #include <breeze/models/device.hpp>
 #include <cstddef>
-#include <cstdint>
+#include <optional>
 #include <ramen.hpp>
 #include <zephyr/device.h>
 
 namespace breeze::motors
 {
 
-/** @brief DJI/RM 电机模块。设备机械参数和型号来自驱动配置。 */
-class RmModule
+struct PidConfig
+{
+	float Kp = 0.0F;
+	float Ki = 0.0F;
+	float Kd = 0.0F;
+	float IntegralLimit = 0.0F;
+	float IntegralSeparation = 0.0F;
+};
+
+struct MitPositionGains
+{
+	float Kp = 0.0F; ///< N·m/degree
+	float Kd = 0.0F; ///< N·m/(degree/s)
+};
+
+class Module
 {
 public:
-	ramen::Pushable<breeze::models::MotorControl> InControl;
-	ramen::Pushable<> InTick;
-	ramen::Pullable<breeze::models::MotorReport> OutReport;
-	ramen::Pullable<bool> OutOnline;
-	RmModule(const device* dev);
-	~RmModule();
+	/** @brief 按专用原生接口、MIT、软件环的顺序选择可执行路径。 */
+	struct Config
+	{
+		std::optional<PidConfig> SpeedPid;    ///< 速度误差（rpm）→ 扭矩目标（N·m）
+		std::optional<PidConfig> PositionPid; ///< 位置误差（degree）→ 速度目标（rpm）
+		std::optional<float> MitSpeedKd;      ///< N·m/(degree/s)，启用 MIT 速度阻尼
+		std::optional<MitPositionGains> MitPosition; ///< 启用 MIT 位置阻抗
+	};
 
-	RmModule(const RmModule&) = delete;
-	RmModule& operator=(const RmModule&) = delete;
-	RmModule(RmModule&&) = delete;
-	RmModule& operator=(RmModule&&) = delete;
+	/**
+	 * @brief 控制指令
+	 * 
+	 */
+	ramen::Pushable<breeze::models::MotorControl> InControl;
+	/**
+	 * @brief 周期执行上下文, 用于Report和软件控制
+	 * 
+	 */
+	ramen::Pushable<> InTick;
+	/**
+	 * @brief 电机反馈
+	 * 
+	 */
+	ramen::Pullable<breeze::models::MotorReport> OutReport;
+	/**
+	 * @brief 电机是否在线
+	 * 
+	 */
+	ramen::Pullable<bool> OutOnline;
+
+	explicit Module(const device* dev, const Config& config);
+
+	void Reset();
+
+	~Module();
+
+	Module(const Module&) = delete;
+	Module& operator=(const Module&) = delete;
+	Module(Module&&) = delete;
+	Module& operator=(Module&&) = delete;
 
 private:
 	struct Impl;
 	static constexpr std::size_t IMPL_SIZE = 1024;
-	alignas(std::max_align_t) std::byte _storage[IMPL_SIZE];
-	Impl* P();
-};
-
-/** @brief 达妙电机模块。支持驱动原生的扭矩、速度和位置控制。 */
-class DmModule
-{
-public:
-	ramen::Pushable<breeze::models::MotorControl> InControl;
-	ramen::Pushable<> InTick;
-	ramen::Pullable<breeze::models::MotorReport> OutReport;
-	ramen::Pullable<bool> OutOnline;
-	DmModule(const device* dev);
-	~DmModule();
-
-	DmModule(const DmModule&) = delete;
-	DmModule& operator=(const DmModule&) = delete;
-	DmModule(DmModule&&) = delete;
-	DmModule& operator=(DmModule&&) = delete;
-
-private:
-	struct Impl;
-	static constexpr std::size_t IMPL_SIZE = 512;
-	alignas(std::max_align_t) std::byte _storage[IMPL_SIZE];
-	Impl* P();
-};
-
-/** @brief LK/KT 电机模块。 */
-class LkModule
-{
-public:
-	ramen::Pushable<breeze::models::MotorControl> InControl;
-	ramen::Pushable<> InTick;
-	ramen::Pullable<breeze::models::MotorReport> OutReport;
-	ramen::Pullable<bool> OutOnline;
-	LkModule(const device* dev);
-	~LkModule();
-
-	LkModule(const LkModule&) = delete;
-	LkModule& operator=(const LkModule&) = delete;
-	LkModule(LkModule&&) = delete;
-	LkModule& operator=(LkModule&&) = delete;
-
-private:
-	struct Impl;
-	static constexpr std::size_t IMPL_SIZE = 512;
 	alignas(std::max_align_t) std::byte _storage[IMPL_SIZE];
 	Impl* P();
 };
