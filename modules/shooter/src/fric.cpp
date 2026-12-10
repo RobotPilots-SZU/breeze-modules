@@ -27,7 +27,7 @@ Fric::Fric(const FricConfig& config)
 	assert(_config.Pid.MaxOutput >= 0.0f);
 }
 
-void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedback& feedback, float dtMs)
+void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedback& feedback, float dtSeconds)
 {
 	_info.Speed = feedback.Speed;
 
@@ -44,7 +44,7 @@ void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedb
 	_info.Mode = command.Mode;
 
 	ReadyCheck(command);
-	UpdateOutput(command, dtMs);
+	UpdateOutput(command, dtSeconds);
 }
 
 void Fric::Reset()
@@ -70,7 +70,7 @@ void Fric::ReadyCheck(const FricCmd& command)
 	_info.Ready = std::abs(target - _info.Speed) <= tolerance;
 }
 
-void Fric::UpdateOutput(const FricCmd& command, float dtMs)
+void Fric::UpdateOutput(const FricCmd& command, float dtSeconds)
 {
 	float target = PolarityCheck() * command.TargetSpeed;
 	switch (_info.Mode)
@@ -88,7 +88,7 @@ void Fric::UpdateOutput(const FricCmd& command, float dtMs)
 		return;
 	}
 
-	_output = UpdatePid(_config.Pid, target - _info.Speed, dtMs);
+	_output = UpdatePid(_config.Pid, target - _info.Speed, dtSeconds);
 }
 
 float Fric::PolarityCheck() const

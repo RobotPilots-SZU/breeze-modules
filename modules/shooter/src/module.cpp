@@ -16,6 +16,8 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <zephyr/kernel.h>
 
 namespace breeze::shooter
 {
@@ -33,16 +35,33 @@ struct Module<FricCount>::Impl
 	std::atomic<breeze::models::FiringIntent> Command{breeze::models::FiringIntent::Sleep};
 	etl::array<std::atomic<float>, FricCount> FricTargetSpeeds{};
 	std::atomic<float> FeedTargetSpeed{}; ///< 拨盘目标角速度(°/s)
+	std::uint32_t LastCycle{};
+	bool TimeInitialized{};
 	explicit Impl(const ShooterConfig<FricCount>& config)
 	    : Controller(config)
 	{}
 
 	/**
-	 * @brief 按外部时间间隔读取反馈、更新控制并推送力矩
+	 * @brief 测量相邻调用间隔, 读取反馈、更新控制并推送力矩
 	 *
 	 */
-	void Update(Module& module, float dtMs)
+	void Update(Module& module)
 	{
+		const std::uint32_t now = k_cycle_get_32();
+		if (!TimeInitialized)
+		{
+			LastCycle = now;
+			TimeInitialized = true;
+			return;
+		}
+		const std::uint32_t deltaCycles = now - LastCycle;
+		LastCycle = now;
+		const float dtSeconds = static_cast<float>(k_cyc_to_ns_floor64(deltaCycles)) / 1.0e9F;
+		if (dtSeconds == 0.0f)
+		{
+			return;
+		}
+
 		ShooterInput<FricCount> input{
 		    .Command = Command.load(std::memory_order_relaxed),
 		    .FeedTargetSpeed = FeedTargetSpeed.load(std::memory_order_relaxed)
@@ -61,7 +80,7 @@ struct Module<FricCount>::Impl
 		const float angle = std::fmod(feedReport.Angle.Value, 360.0f);
 		input.Feed.Angle = angle < 0.0f ? angle + 360.0f : angle;
 		module.In.FeedStuck(input.Feed.Stuck);
-		Controller.Update(input, dtMs);
+		Controller.Update(input, dtSeconds);
 		for (std::size_t i = 0; i < FricCount; ++i)
 		{
 			module.Out.FricOutput[i](Controller.GetFricOutput(i));
@@ -78,15 +97,15 @@ Module<FricCount>::Module(const ShooterConfig<FricCount>& config)
 template <std::size_t FricCount>
 template <std::size_t... Indices>
 Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_sequence<Indices...>)
-    : In{
-          .Tick = [this](const breeze::models::MilliSeconds<float>& dtMs) { _impl->Update(*this, dtMs.Value); },
-          .Command = [this](const breeze::models::FiringIntent& command) { _impl->Command.store(command, std::memory_order_relaxed); },
-          .FricTargetSpeeds = {{[this](const breeze::models::Rpm<float>& speed) {
-	          _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
-          }...}},
-          .FeedTargetSpeed =
-              [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); }
-      }
+    : In{.Tick = [this]() { _impl->Update(*this); },
+         .Command = [this](
+                        const breeze::models::FiringIntent& command
+                    ) { _impl->Command.store(command, std::memory_order_relaxed); },
+         .FricTargetSpeeds = {{[this](const breeze::models::Rpm<float>& speed) {
+	         _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
+         }...}},
+         .FeedTargetSpeed =
+             [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); }}
 {
 	static Impl impl(config);
 	_impl = &impl;

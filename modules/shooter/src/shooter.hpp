@@ -48,7 +48,7 @@ struct ShooterControlInfo
 	ShootState State{ShootState::Sleep}; ///< 整机准备阶段
 	breeze::models::FiringIntent LastCommand{breeze::models::FiringIntent::Sleep}; ///< 上一周期命令, 用于单发边沿检测
 	bool FricReversing{}; ///< 整组摩擦轮是否正在反转清堵
-	float FricReverseElapsedMs{}; ///< 本次摩擦轮反转已持续时间(ms)
+	float FricReverseElapsedSeconds{}; ///< 本次摩擦轮反转已持续时间(s)
 };
 
 /**
@@ -72,13 +72,13 @@ public:
 	 * @brief 更新整机生命周期、摩擦轮与拨盘控制
 	 *
 	 * @param input 本周期完整输入
-	 * @param dtMs 控制周期(ms)
+	 * @param dtSeconds 控制周期(s)
 	 * @note Sleep 立即中止动作并卸力; 其它命令唤醒, 准备完成后才接收拨弹请求.
 	 *       Init、忙碌或未到速时收到的单发边沿均不缓存; 保持 Once 不重复发射.
 	 *       Continuosly 且拨盘目标速度大于零时连发; Idle、未到速或摩擦轮清堵时下发 Hold.
 	 *       Hold 下已开始的单发或拨盘清堵继续完成; 拨盘目标速度为零不禁止单发.
 	 */
-	void Update(const ShooterInput<FricCount>& input, float dtMs);
+	void Update(const ShooterInput<FricCount>& input, float dtSeconds);
 
 	/**
 	 * @brief 读取拨盘状态
@@ -139,7 +139,7 @@ private:
 	void UpdateFric(
 	    const etl::array<FricFeedback, FricCount>& feedbacks,
 	    const etl::array<float, FricCount>& targetSpeeds,
-	    float dtMs
+	    float dtSeconds
 	);
 
 	const float _fricReverseSpeed; ///< 整组清堵反转速度大小(rpm)

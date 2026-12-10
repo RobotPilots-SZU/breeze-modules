@@ -69,7 +69,7 @@ public:
 	 * @param shootState 整机状态; Sleep 时清零输出并重置控制数据
 	 * @param command 本周期命令
 	 * @param feedback 本周期拨盘轴反馈, 角度为 [0, 360), 保留电机原始极性
-	 * @param dtMs 控制周期(ms)
+	 * @param dtSeconds 控制周期(s)
 	 * @note 堵转状态由设备层通过 feedback.Stuck 提供并解除, 本类不检测或锁存堵转.
 	 *       堵转后自动执行角度环退弹、重载, 完成后使用最新命令.
 	 *       退弹到位或超时后重载; 重载到位后保持重载目标, 超时保持当前位置并清零重试计数.
@@ -80,7 +80,7 @@ public:
 	 *       单发到位或 ShootTimeOut 后结束; 超时保持当前位置.
 	 *       仅 Running 接收单发边沿, 其它状态不缓存单发指令.
 	 */
-	void Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtMs);
+	void Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**
 	 * @brief 中止清堵并清除计时、PID 历史与输出
 	 *
@@ -120,12 +120,12 @@ private:
 	 * @brief 检测指令边沿, 按当前状态设置目标并推进状态机
 	 *
 	 */
-	void UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtMs);
+	void UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**
 	 * @brief 根据当前状态执行位置环、速度环并更新力矩输出
 	 *
 	 */
-	void UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, float dtMs);
+	void UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**
 	 * @brief 按应用层弹位表顺序选择目标, 输入输出均为输出轴原始角度 [0, 360)
 	 *
@@ -156,10 +156,10 @@ private:
 	struct ControlInfo
 	{
 		FeedCommand LastCommand{FeedCommand::Hold}; ///< 上一周期指令, 用于单发边沿检测
-		float RecoveryElapsedMs{};                  ///< 当前复位或清堵阶段已持续时间(ms)
+		float RecoveryElapsedSeconds{};             ///< 当前复位或清堵阶段已持续时间(s)
 		float PositionOrigin{};                     ///< 复位基准角度 [0, 360), 电机原始极性
 		float TargetPosition{};                     ///< 正常拨弹或清堵的当前目标 [0, 360), 电机原始极性
-		float ShootElapsedMs{};                     ///< 单发已持续时间(ms)
+		float ShootElapsedSeconds{};                ///< 单发已持续时间(s)
 		std::uint8_t RetryCount{};                  ///< 本轮清堵中重载再次堵转的次数
 	};
 

@@ -67,9 +67,9 @@ public:
 	 * @param shootState 整机状态; Sleep 时清零输出并重置控制数据
 	 * @param command 本周期命令
 	 * @param feedback 本周期驱动反馈, 极性为电机正转
-	 * @param dtMs 采样周期(ms), 由调用方保证大于零
+	 * @param dtSeconds 采样周期(s), 由调用方保证大于零
 	 */
-	void Update(ShootState shootState, const FricCmd& command, const FricFeedback& feedback, float dtMs);
+	void Update(ShootState shootState, const FricCmd& command, const FricFeedback& feedback, float dtSeconds);
 
 	/**
 	 * @brief 清除 PID 历史与输出, 进入 Sleep
@@ -105,7 +105,7 @@ private:
 	 * @brief 目标转速转换到电机极性后进行速度环计算cd
 	 *
 	 */
-	void UpdateOutput(const FricCmd& command, float dtMs);
+	void UpdateOutput(const FricCmd& command, float dtSeconds);
 	/**
 	 * @brief 出弹方向与电机正转极性的换算系数
 	 *
