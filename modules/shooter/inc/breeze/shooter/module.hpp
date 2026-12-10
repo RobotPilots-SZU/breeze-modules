@@ -27,7 +27,9 @@ namespace breeze::shooter
  * @brief 常驻的发射模块, 通过外部 Tick 输入驱动 Shooter, 不持有线程
  * @tparam FricCount 摩擦轮数量, 最多 6 路, 当前实例化 2、3、6 路
  * @note 应用中只构造一个实例, 构造后处于 Sleep; 输入使用各自的最新值.
- *       连接端口后由单一周期源串行推送 Tick, 控制在推送者上下文执行.
+ *       连接端口后由单一周期源串行触发 Tick, 控制在触发者上下文执行, Sleep 时也须继续触发.
+ *       dt 由相邻 Update 的硬件计数差计算, 单位为秒; 首次或零间隔调用不读取反馈、不推送输出.
+ *       相邻调用间隔须小于 32 位硬件计数器的完整回绕周期.
  */
 template <std::size_t FricCount>
 class Module
@@ -43,7 +45,7 @@ public:
 	 */
 	struct Input
 	{
-		ramen::Pushable<breeze::models::MilliSeconds<float>> Tick; ///< 实际控制间隔(ms), 必须大于零
+		ramen::Pushable<> Tick;                                ///< 触发一次更新, 在 Update 入口测量实际间隔
 		ramen::Pushable<breeze::models::FiringIntent> Command; ///< 默认为 Sleep; 由应用层决定唤醒、待命或发射
 		etl::array<ramen::Pushable<breeze::models::Rpm<float>>, FricCount> FricTargetSpeeds; ///< 逐轮目标转速大小, 非负
 		ramen::Pushable<float> FeedTargetSpeed; ///< 连发目标角速度大小(°/s), 非负; 零值暂停连发

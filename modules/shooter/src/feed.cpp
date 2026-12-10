@@ -55,7 +55,7 @@ Feed::Feed(const FeedConfig& config)
 	);
 }
 
-void Feed::Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtMs)
+void Feed::Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds)
 {
 	if (shootState == ShootState::Sleep)
 	{
@@ -63,11 +63,11 @@ void Feed::Update(ShootState shootState, const FeedCmd& command, const FeedFeedb
 		return;
 	}
 
-	UpdateState(command, feedback, dtMs);
-	UpdateOutput(command, feedback, dtMs);
+	UpdateState(command, feedback, dtSeconds);
+	UpdateOutput(command, feedback, dtSeconds);
 }
 
-void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtMs)
+void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds)
 {
 	const bool singleRequested =
 	    command.Command == FeedCommand::Single && _controlInfo.LastCommand != FeedCommand::Single;
@@ -100,9 +100,10 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 
 	case FeedState::Init:
-		_controlInfo.RecoveryElapsedMs += dtMs;
+		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
 		if (feedback.Stuck ||
-		    _controlInfo.RecoveryElapsedMs >= etl::get<RelativeFeedPosition>(_config.Position).Reset.ResetTimeOut)
+		    _controlInfo.RecoveryElapsedSeconds >=
+		        static_cast<float>(etl::get<RelativeFeedPosition>(_config.Position).Reset.ResetTimeOut) * 0.001f)
 		{
 			_controlInfo.PositionOrigin = feedback.Angle;
 			_controlInfo.TargetPosition = feedback.Angle;
@@ -128,7 +129,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 
 	case FeedState::SingleShoot:
 		// 已开始的单发继续完成, 不被 Hold 或 Repeat 中断。
-		_controlInfo.ShootElapsedMs += dtMs;
+		_controlInfo.ShootElapsedSeconds += dtSeconds;
 		if (feedback.Stuck)
 		{
 			nextState = FeedState::Stuck;
@@ -137,7 +138,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		{
 			nextState = FeedState::Running;
 		}
-		else if (_controlInfo.ShootElapsedMs >= shoot.ShootTimeOut)
+		else if (_controlInfo.ShootElapsedSeconds >= static_cast<float>(shoot.ShootTimeOut) * 0.001f)
 		{
 			_controlInfo.TargetPosition = feedback.Angle;
 			nextState = FeedState::Running;
@@ -163,8 +164,9 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 
 	case FeedState::Reverse:
-		_controlInfo.RecoveryElapsedMs += dtMs;
-		if (IsPositionReached(feedback.Angle) || _controlInfo.RecoveryElapsedMs >= shoot.HandleStuckReverseTimeout)
+		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
+		if (IsPositionReached(feedback.Angle) ||
+		    _controlInfo.RecoveryElapsedSeconds >= static_cast<float>(shoot.HandleStuckReverseTimeout) * 0.001f)
 		{
 			// 重载以退弹目标为基准, 退弹超时也保留这个基准。
 			_controlInfo.TargetPosition = StepPosition(_controlInfo.TargetPosition, PositionSelection::Next);
@@ -173,7 +175,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 
 	case FeedState::Reload:
-		_controlInfo.RecoveryElapsedMs += dtMs;
+		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
 		if (feedback.Stuck)
 		{
 			++_controlInfo.RetryCount;
@@ -192,7 +194,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 			_controlInfo.RetryCount = 0;
 			nextState = FeedState::Running;
 		}
-		else if (_controlInfo.RecoveryElapsedMs >= shoot.HandleStuckReloadTimeout)
+		else if (_controlInfo.RecoveryElapsedSeconds >= static_cast<float>(shoot.HandleStuckReloadTimeout) * 0.001f)
 		{
 			_controlInfo.RetryCount = 0;
 			_controlInfo.TargetPosition = feedback.Angle;
@@ -210,12 +212,12 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 	_config.PositionPid.Pid.Reset();
 	_config.PositionSpeedPid.Pid.Reset();
 	_config.SpeedPid.Pid.Reset();
-	_controlInfo.RecoveryElapsedMs = 0.0f;
-	_controlInfo.ShootElapsedMs = 0.0f;
+	_controlInfo.RecoveryElapsedSeconds = 0.0f;
+	_controlInfo.ShootElapsedSeconds = 0.0f;
 	_info.State = nextState;
 }
 
-void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, float dtMs)
+void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds)
 {
 	if (_info.State == FeedState::Stuck)
 	{
@@ -234,12 +236,12 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 	}
 	else
 	{
-		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtMs);
+		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtSeconds);
 	}
 
 	const bool speedControl = _info.State == FeedState::Init || _info.State == FeedState::RepeatShoot;
 	auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
-	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtMs);
+	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtSeconds);
 }
 
 float Feed::SelectAbsolutePosition(float angle, PositionSelection selection) const
