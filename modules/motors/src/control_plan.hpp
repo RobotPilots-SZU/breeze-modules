@@ -59,7 +59,7 @@ struct ControlPlan
 };
 
 // 只在创建实例时选路。反馈是否有效由 tick 判断，不改变路径。
-inline ControlPlan MakeControlPlan(std::uint32_t caps, const Module::Config& config)
+inline ControlPlan MakeControlPlan(std::uint32_t caps, const motor_config_t* driver, const Module::Config& config)
 {
 	ControlPlan plan{};
 	const bool impedance = (caps & MOTOR_CAP_IMPEDANCE) != 0U;
@@ -86,11 +86,11 @@ inline ControlPlan MakeControlPlan(std::uint32_t caps, const Module::Config& con
 		plan.Speed = SpeedMethod::SoftwarePid;
 	}
 
-	if (caps & MOTOR_CAP_POSITION)
+	if ((caps & MOTOR_CAP_POSITION) && driver && driver->position_command.kind != MOTOR_POSITION_UNAVAILABLE)
 	{
 		plan.Position = PositionMethod::Native;
 	}
-	else if (impedance && config.MitPosition)
+	else if (impedance && config.MitPosition && driver && driver->impedance_position.kind != MOTOR_POSITION_UNAVAILABLE)
 	{
 		plan.Position = PositionMethod::MitImpedance;
 	}

@@ -29,8 +29,8 @@ struct Module::Impl
 	// NOLINTBEGIN(readability-identifier-naming)
 	const device* Dev;
 	const Config Settings;
-	const detail::ControlPlan Plan;
 	const motor_config_t* Limits;
+	const detail::ControlPlan Plan;
 	// NOLINTEND(readability-identifier-naming)
 
 	/**
@@ -49,8 +49,8 @@ struct Module::Impl
 	Impl(const device* dev, const Config& config, std::uint32_t caps)
 	    : Dev(dev),
 	      Settings(config),
-	      Plan(detail::MakeControlPlan(caps, Settings)),
 	      Limits(motor_get_config(dev)),
+	      Plan(detail::MakeControlPlan(caps, Limits, Settings)),
 	      Output(dev),
 	      SpeedPid(MakePid(config.SpeedPid)),
 	      PositionPid(MakePid(config.PositionPid))
@@ -103,7 +103,7 @@ struct Module::Impl
 		}
 		else
 		{
-			CheckWrite(Output.Position(Plan.Position, command.Angle()->Value, Settings, Limits));
+			CheckWrite(Output.Position(Plan.Position, command.Angle()->Value, Settings, *Limits));
 		}
 	}
 
@@ -158,12 +158,9 @@ struct Module::Impl
 			return;
 		}
 		const float dt = static_cast<float>(elapsed) / CONFIG_SYS_CLOCK_TICKS_PER_SEC;
-		float error = angle ? angle->Value - Report.Angle.Value : 0.0F;
-		if (angle && Limits->position_period > 0.0F)
-			error = motor_wrap_phase(error, -Limits->position_period / 2, Limits->position_period);
 		const float rpm =
 		    angle ? std::clamp(
-				PositionPid.Update(error, dt),
+		                PositionPid.Update(angle->Value - Report.Angle.Value, dt),
 		                Limits->speed_min / detail::DEG_PER_SEC_PER_RPM, Limits->speed_max / detail::DEG_PER_SEC_PER_RPM
 		            )
 			      : Target.Speed()->Value;
