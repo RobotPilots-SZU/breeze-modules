@@ -18,6 +18,7 @@
 #include "robotpilots/algorithm/pid.hpp"
 #include <etl/array.h>
 #include <ramenx/logic.hpp>
+#include <zephyr/kernel.h>
 
 namespace breeze::chassis::mecanum
 {
@@ -65,8 +66,15 @@ public:
 	 * @brief 底盘控制目标值接收接口
 	 *
 	 * @param ChassisCmd 底盘运动速度目标
+	 * @param Workstate 底盘应有的工作状态
 	 */
-	ramen::Pushable<models::ChassisCmd> Target;
+	ramen::Pushable<models::ChassisCmd, models::Workstate> Target;
+
+	/**
+	 * @brief 底盘周期性更新接口
+	 *
+	 */
+	ramen::Pushable<> InTick;
 
 	/**
 	 * @brief 底盘电机反馈拉取接口
@@ -99,9 +107,12 @@ public:
 	ramen::Pusher<models::ChassisCmd> CurrentSpeed;
 
 private:
-	Config _chassisConfig;         // 底盘配置
-	MotorConfig _motorConfig;      // 底盘电机配置
-	std::int64_t _lastPidTime{-1}; // 上一次 pid 调用时间，-1 表示尚未建立计时基准
+	Config _chassisConfig;                                    // 底盘配置
+	MotorConfig _motorConfig;                                 // 底盘电机配置
+	std::int64_t _lastPidTime{-1};                            // 上一次 pid 调用时间，-1 表示尚未建立计时基准
+	models::ChassisCmd _target{};                             // 底盘目标值缓存
+	k_mutex _targetMutex{};                                   // 保护目标值缓存读写
+	models::Workstate _workState{models::Workstate::Offline}; // 工作状态缓存
 
 	struct Pid // 底盘电机pid控制器
 	{
@@ -155,7 +166,7 @@ private:
 
 	models::ChassisCmd CurrentSpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
 
-	void OutputUpdate(const models::ChassisCmd& target); // 底盘电机输出更新
+	void OutputUpdate(const models::ChassisCmd& target, const models::Workstate& workState); // 底盘电机输出更新
 };
 
 #pragma endregion

@@ -26,7 +26,19 @@ constexpr float RADIANS_PER_DEGREE = std::numbers::pi_v<float> / 180.0f;
  * @param motorConfig 底盘电机配置
  */
 Module::Module(const Config& chassisConfig, const MotorConfig& motorConfig)
-    : Target([this](const auto& in) { OutputUpdate(in); }),
+    : Target([this](const auto& target, const auto& workState) {
+	      k_mutex_lock(&_targetMutex, K_FOREVER);
+	      _target = target;
+	      _workState = workState;
+	      k_mutex_unlock(&_targetMutex);
+      }),
+      InTick([this]() {
+	      k_mutex_lock(&_targetMutex, K_FOREVER);
+	      const auto target = _target;
+	      const auto workState = _workState;
+	      k_mutex_unlock(&_targetMutex);
+	      OutputUpdate(target, workState);
+      }),
       _chassisConfig(chassisConfig),
       _motorConfig(motorConfig),
       _pid{
@@ -35,7 +47,9 @@ Module::Module(const Config& chassisConfig, const MotorConfig& motorConfig)
           robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.RightFront.SpeedPid)},
           robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.RightBehind.SpeedPid)},
       }
-{}
+{
+	k_mutex_init(&_targetMutex);
+}
 
 /**
  * @brief 重置底盘Pid
@@ -161,8 +175,9 @@ Module::WheelSpeed Module::MecSolve(const breeze::models::ChassisCmd& target) co
  * @brief 底盘电机输出更新
  *
  * @param target 底盘目标速度
+ * @param workState 底盘应有的工作状态
  */
-void Module::OutputUpdate(const breeze::models::ChassisCmd& target)
+void Module::OutputUpdate(const breeze::models::ChassisCmd& target, const models::Workstate& workState)
 {
 	// 拉取底盘电机反馈
 	MotorReport report{};
@@ -195,8 +210,16 @@ void Module::OutputUpdate(const breeze::models::ChassisCmd& target)
 	    .RightBehind = speedError(wheelTarget.RightBehind, report.RightBehind, _motorConfig.RightBehind),
 	};
 
-	// 底盘Pid解算
-	const MotorOutput output = PidUpdate(error);
+	MotorOutput output{}; // 初始化为0
+	if (workState == models::Workstate::Offline)
+	{
+		Reset();
+	}
+	else if (workState == models::Workstate::Online)
+	{
+		// 底盘Pid解算
+		output = PidUpdate(error);
+	}
 
 	// 底盘当前速度解算
 	const breeze::models::ChassisCmd speed = CurrentSpeedSolve(report);

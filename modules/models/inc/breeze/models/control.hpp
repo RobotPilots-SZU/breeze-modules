@@ -34,6 +34,16 @@ enum class MotionMode : std::uint8_t
 };
 
 /**
+ * @brief 工作状态
+ *
+ */
+enum class Workstate : std::uint8_t
+{
+	Online,  // 在线
+	Offline, // 离线
+};
+
+/**
  * @brief 机器人控制命令的Tag类型, 无内容.
  *
  */
