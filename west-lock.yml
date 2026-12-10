@@ -18,7 +18,7 @@ manifest:
     path: zephyr-extras/ramenx
   - name: zephyr
     url: https://github.com/zephyrproject-rtos/zephyr
-    revision: 0c63b6bfeb0d5dc9f56a156be0248a61ab2bb6bc
+    revision: 41d10b59730406bbab4ca9f1fbbe9e96aafb4966
     path: zephyr-extras/zephyr
     west-commands: scripts/west-commands.yml
   - name: nanopb
