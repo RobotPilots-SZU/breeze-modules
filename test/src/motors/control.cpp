@@ -7,10 +7,15 @@ namespace
 {
 using namespace breeze;
 
+constexpr motor_config_t limits{
+    .position_min = -720, .position_max = 720, .speed_min = -600, .speed_max = 600,
+    .torque_min = -4, .torque_max = 4, .angle_reference = MOTOR_ANGLE_DEVICE_ZERO,
+    .position_command = {.kind = MOTOR_POSITION_LINEAR}, .impedance_position = {.kind = MOTOR_POSITION_LINEAR}};
+
 struct FakeMotor
 {
 	uint32_t Caps{};
-	bool SingleTurn{};
+	motor_config_t Config = limits;
 	bool Online = true;
 	motor_report_t Report{};
 	int TorqueWrites{}, SpeedWrites{}, MitWrites{};
@@ -18,13 +23,9 @@ struct FakeMotor
 	motor_impedance_command_t Mit{};
 } fake;
 
-const motor_config_t limits{.position_min = -720, .position_max = 720, .speed_min = -600, .speed_max = 600,
-                            .torque_min = -4, .torque_max = 4, .angle_reference = MOTOR_ANGLE_DEVICE_ZERO};
-const motor_config_t singleTurn{.position_min = -180, .position_max = 180, .speed_min = -600, .speed_max = 600,
-                                .angle_reference = MOTOR_ANGLE_DEVICE_ZERO, .position_period = 360};
 const motor_driver_api_t api{
     .is_online = [](const device*) -> int { return fake.Online; },
-    .get_config = [](const device*) { return fake.SingleTurn ? &singleTurn : &limits; },
+    .get_config = [](const device*) -> const motor_config_t* { return &fake.Config; },
     .get_capabilities = [](const device*) { return fake.Caps; },
     .set_torque = [](const device*, float nm) { ++fake.TorqueWrites; fake.Nm = nm; return 0; },
     .set_speed = [](const device*, float speed) { ++fake.SpeedWrites; fake.Velocity = speed; return 0; },
@@ -39,41 +40,52 @@ DEVICE_DEFINE(test_motor, "test_motor", nullptr, nullptr, nullptr, nullptr, POST
 ZTEST(motors, single_turn_position_discards_turns_not_phase)
 {
 	fake = {};
-	fake.SingleTurn = true;
+	fake.Config.position_command = {.kind = MOTOR_POSITION_PERIODIC, .period_deg = 360, .origin_deg = -180};
+	fake.Config.impedance_position = {.kind = MOTOR_POSITION_PERIODIC, .period_deg = 120, .origin_deg = 10};
 	fake.Caps = MOTOR_CAP_POSITION;
 	motors::Module native(DEVICE_GET(test_motor), {});
 	native.InControl(models::MultiTurnDegree<float>{810});
 	zassert_equal(fake.Angle, 90);
 	native.InControl(models::MultiTurnDegree<float>{-720});
 	zassert_equal(fake.Angle, 0);
+	native.InControl(models::MultiTurnDegree<float>{180});
+	zassert_equal(fake.Angle, -180);
 	fake.Caps = MOTOR_CAP_IMPEDANCE;
 	motors::Module mit(DEVICE_GET(test_motor), {.MitPosition = motors::MitPositionGains{1, 1}});
 	mit.InControl(models::MultiTurnDegree<float>{-810});
-	zassert_equal(fake.Mit.position, -90);
+	zassert_equal(fake.Mit.position, 30);
 }
 
-ZTEST(motors, single_turn_outer_loop_uses_nearest_equivalent_target)
+ZTEST(motors, unknown_period_does_not_imply_a_single_turn_command)
 {
 	fake = {};
-	fake.SingleTurn = true;
-	fake.Caps = MOTOR_CAP_SPEED;
-	fake.Report.angle = 710;
-	fake.Report.valid_mask = MOTOR_REPORT_VALID_ANGLE;
-	motors::Module motor(DEVICE_GET(test_motor), {.PositionPid = motors::PidConfig{.Kp = 1}});
-	motor.InControl(models::MultiTurnDegree<float>{10});
-	k_sleep(K_TICKS(2));
-	motor.InTick();
-	zassert_equal(fake.Velocity, 120); // +20° -> +20 rpm, not -700°
+	fake.Config.position_command.kind = MOTOR_POSITION_UNSPECIFIED;
+	fake.Config.encoder_period_deg = 90;
+	fake.Caps = MOTOR_CAP_POSITION;
+	motors::Module motor(DEVICE_GET(test_motor), {});
+	motor.InControl(models::MultiTurnDegree<float>{540});
+	zassert_equal(fake.Angle, 540);
 }
 
-ZTEST(motors, encoder_delta_uses_signed_travel_estimate)
+ZTEST(motors, outer_loop_uses_reported_angle_not_encoder_phase)
 {
-	zassert_equal(motor_unwrap_delta(2 - 358, 360, 4), 4);
-	zassert_equal(motor_unwrap_delta(358 - 2, 360, -4), -4);
-	zassert_equal(motor_unwrap_delta(250 - 10, 360, 230), 240);
-	zassert_equal(motor_unwrap_delta(10 - 250, 360, -230), -240);
-	zassert_equal(motor_unwrap_delta(250 - 10, 360, 0), -120);
-	zassert_equal(motor_unwrap_delta(-1, 360, 1), -1); // near zero, no spurious turn
+	fake = {};
+	fake.Config.position_command.kind = MOTOR_POSITION_UNAVAILABLE;
+	fake.Config.impedance_position = {.kind = MOTOR_POSITION_PERIODIC, .period_deg = 360, .origin_deg = 0};
+	fake.Config.encoder_period_deg = 360;
+	fake.Caps = MOTOR_CAP_SPEED | MOTOR_CAP_IMPEDANCE;
+	fake.Report.angle = 710;
+	fake.Report.native_angle = 350;
+	fake.Report.angle_sample = {.timestamp_ms = 1, .sequence = 5, .epoch = 1};
+	fake.Report.valid_mask = MOTOR_REPORT_VALID_ANGLE;
+	motors::Module motor(DEVICE_GET(test_motor), {.PositionPid = motors::PidConfig{.Kp = 1}});
+	motor.InControl(models::MultiTurnDegree<float>{400});
+	k_sleep(K_TICKS(2));
+	motor.InTick();
+	zassert_equal(fake.Velocity, limits.speed_min); // 400 - 710 = -310°，而非 +50°
+	models::MotorReport report{};
+	motor.OutReport(report);
+	zassert_equal(report.Angle.Value, 710);
 }
 
 ZTEST(motors, native_paths_and_telemetry)
