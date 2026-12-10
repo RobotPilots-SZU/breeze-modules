@@ -30,7 +30,7 @@ Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf, std::index_seq
 {}
 
 template <std::size_t FricCount>
-void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtMs)
+void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSeconds)
 {
 	if (input.Command == breeze::models::FiringIntent::Sleep)
 	{
@@ -45,7 +45,7 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtMs
 		_controlInfo.State = ShootState::Init;
 	}
 
-	UpdateFric(input.FricFeedbacks, input.FricTargetSpeeds, dtMs);
+	UpdateFric(input.FricFeedbacks, input.FricTargetSpeeds, dtSeconds);
 	const bool fricReady =
 	    std::all_of(_fric.begin(), _fric.end(), [](const Fric& fric) { return fric.GetStatus().Ready; });
 	FeedCmd command{};
@@ -61,7 +61,7 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtMs
 			command.TargetSpeed = input.FeedTargetSpeed;
 		}
 	}
-	_feed.Update(_controlInfo.State, command, input.Feed, dtMs);
+	_feed.Update(_controlInfo.State, command, input.Feed, dtSeconds);
 	if (_controlInfo.State == ShootState::Init && fricReady && _feed.GetStatus().State == FeedState::Running &&
 	    _feed.IsPositionReached(input.Feed.Angle))
 	{
@@ -73,16 +73,16 @@ template <std::size_t FricCount>
 void Shooter<FricCount>::UpdateFric(
     const etl::array<FricFeedback, FricCount>& feedbacks,
     const etl::array<float, FricCount>& targetSpeeds,
-    float dtMs
+    float dtSeconds
 )
 {
 	if (_controlInfo.FricReversing)
 	{
-		_controlInfo.FricReverseElapsedMs += dtMs;
-		if (_controlInfo.FricReverseElapsedMs >= 500.0f)
+		_controlInfo.FricReverseElapsedSeconds += dtSeconds;
+		if (_controlInfo.FricReverseElapsedSeconds >= 0.5f)
 		{
 			_controlInfo.FricReversing = false;
-			_controlInfo.FricReverseElapsedMs = 0.0f;
+			_controlInfo.FricReverseElapsedSeconds = 0.0f;
 		}
 	}
 	if (!_controlInfo.FricReversing && std::any_of(feedbacks.begin(), feedbacks.end(), [](const FricFeedback& feedback) {
@@ -90,7 +90,7 @@ void Shooter<FricCount>::UpdateFric(
 	    }))
 	{
 		_controlInfo.FricReversing = true;
-		_controlInfo.FricReverseElapsedMs = 0.0f;
+		_controlInfo.FricReverseElapsedSeconds = 0.0f;
 	}
 	for (std::size_t i = 0; i < FricCount; ++i)
 	{
@@ -98,7 +98,7 @@ void Shooter<FricCount>::UpdateFric(
 		    .Mode = _controlInfo.FricReversing ? FricState::Reverse : FricState::Running,
 		    .TargetSpeed = _controlInfo.FricReversing ? _fricReverseSpeed : targetSpeeds[i]
 		};
-		_fric[i].Update(_controlInfo.State, command, feedbacks[i], dtMs);
+		_fric[i].Update(_controlInfo.State, command, feedbacks[i], dtSeconds);
 	}
 }
 
