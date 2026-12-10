@@ -1,0 +1,38 @@
+/*dts-test-motor*/
+/ {
+    can_rx_mgr2: can_rx_mgr2 {
+        compatible = "rp,can-rx-manager";
+        status = "okay";
+        can-bus = <&fdcan2>;
+        label = "can_rx_mgr2";
+    };
+
+    can_tx_mgr2: can_tx_mgr2 {
+        compatible = "rp,can-tx-manager";
+        status = "okay";
+        can-bus = <&fdcan2>;
+        label = "can_tx_mgr2";
+    };
+
+	motor1: motor1 {
+		compatible = "rp,dm-can-motor";
+		status = "okay";
+		can-bus = <&fdcan2>;
+		rx-manager = <&can_rx_mgr2>;
+		tx-manager = <&can_tx_mgr2>;
+		label = "motor1";
+		tx-id = <0x04>;
+		rx-id = <0x14>;
+		motor-type = "dm80";
+		encoder-cpr = <16384>;
+		gear-ratio-numerator = <9>;
+		gear-ratio-denominator = <1>;
+		tx-freq = <1000>;
+		torque-limit = <54000>;
+		position-limit = <3141>;
+		velocity-limit = <45000>;
+		mit-param-limits = <500000 0 5000 0>;
+		control-mode = "mit";
+	};
+
+};

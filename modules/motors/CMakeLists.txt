@@ -20,3 +20,5 @@ target_link_libraries(breeze_module_motors
 		ramenx
 		breeze::module::models
 )
+
+add_library(breeze::module::motors ALIAS breeze_module_motors)
