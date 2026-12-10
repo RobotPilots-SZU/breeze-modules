@@ -17,6 +17,7 @@ rsource "modules/referee/Kconfig"
 rsource "modules/communicator/Kconfig"
 rsource "modules/msgpipe/Kconfig"
 rsource "modules/sensors/Kconfig"
+rsource "modules/serial/Kconfig"
 # rsource "modules/gimbal/Kconfig"
 # rsource "modules/shooter/Kconfig"
 

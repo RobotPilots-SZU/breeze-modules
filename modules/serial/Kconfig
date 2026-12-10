@@ -1,0 +1,12 @@
+# Copyright (c) 2026 RobotPilots-SZU
+# SPDX-License-Identifier: Apache-2.0
+
+config BREEZE_MODULE_SERIAL
+	bool "Serial receive module"
+	depends on CPP
+	depends on MULTITHREADING
+	depends on SERIAL
+	help
+	  UART Async, interrupt/FIFO and polling reception with assigned executors,
+	  bounded receive queues and RAMEN outputs. Buffer capacity and queue depth are
+	  selected per instance through RxBuffers and RxStorage template parameters.
