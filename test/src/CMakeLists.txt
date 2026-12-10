@@ -7,3 +7,4 @@ add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_COMMUNICATOR communicator)
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SENSORS sensors)
 
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SHOOTER shooter_interfaces)
+add_subdirectory_ifdef(CONFIG_BREEZE_SERIAL_TEST serial)
