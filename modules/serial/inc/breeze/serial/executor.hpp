@@ -1,9 +1,9 @@
 /**
  * @file executor.hpp
- * @brief
+ * @brief 串口模块的共享执行器接口。
  * @version 0.1
  *
- * @author X-haito (2565975695@qq.com)
+ * @author GPT-6.1 Sol
  * @date 2026-12-08
  * @copyright Copyright (c) 2026 RobotPilots-SZU.
  * @license SPDX-License-Identifier: Apache-2.0
@@ -25,14 +25,14 @@ struct ExecutorConfig
 	/// 使用 K_THREAD_STACK_SIZEOF 获取可用大小，单位 bytes。
 	std::size_t StackSize = 0;
 	int Priority = 5;
-	/// 可选线程名；非空时字符串也必须保持有效。
+	/// 可选线程名。提供时字符串须有效至 Start 返回。
 	const char* Name = nullptr;
 };
 
 /**
  * @brief 串口共享执行器，一个实例对应一条专用 work queue 线程。
  * 应用决定各串口绑定哪个执行器，可多口共享，也可单口独占。
- * 构造不启动线程；先连接所有输出，再调用 Start，最后启动串口。
+ * 构造只初始化队列。启动线程前先连接串口输出。
  * 实例、线程栈和绑定关系在启动前固定，运行期不销毁或迁移。
  */
 class Executor
@@ -46,7 +46,7 @@ public:
 	Executor& operator=(const Executor&) = delete;
 	Executor& operator=(Executor&&) = delete;
 
-	/// 仅由启动线程调用一次；重复启动属于调用约束错误。
+	/// 在启动线程调用一次，应先于该执行器上的 Module::Start。
 	void Start();
 
 private:
@@ -57,7 +57,6 @@ private:
 	Impl& _impl;
 
 	k_work_q& Queue();
-	bool IsStarted() const;
 };
 
 } // namespace breeze::serial
