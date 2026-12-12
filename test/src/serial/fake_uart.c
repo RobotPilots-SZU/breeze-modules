@@ -4,7 +4,8 @@
  */
 #include "fake_uart.h"
 
-#include <errno.h>
+#include <errno.h> // IWYU pragma: keep
+#include <string.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/irq_offload.h>
 #include <zephyr/kernel.h>
@@ -12,10 +13,15 @@
 
 struct FakeUart
 {
+	bool FailInit;
 	struct k_spinlock Lock;
 	uart_irq_callback_user_data_t IrqCallback;
 	void* IrqUserData;
 	bool IrqEnabled;
+	bool CallbackActive;
+	bool CallbackInIsr;
+	k_tid_t CallbackThread;
+	bool ReadyCached;
 	struct ring_buf Fifo;
 	uint8_t FifoData[512];
 	uart_callback_t Callback;
@@ -26,6 +32,7 @@ struct FakeUart
 	size_t NextSize;
 	struct SerialTestFaults Faults;
 	atomic_t EnableCount;
+	atomic_t ResponseCount;
 	atomic_t DisableCount;
 	struct k_sem DisableEntered;
 	struct k_sem Supplied;
@@ -45,7 +52,7 @@ static int Init(const struct device* dev)
 	k_sem_init(&data->Supplied, 0, 1);
 	k_sem_init(&data->ResponseEntered, 0, 1);
 	k_sem_init(&data->ResponseRelease, 0, 1);
-	return 0;
+	return data->FailInit ? -ENODEV : 0;
 }
 
 struct CallbackContext
@@ -70,9 +77,17 @@ static void Emit(const struct device* dev, struct uart_event* event)
 static int SetCallback(const struct device* dev, uart_callback_t callback, void* userData)
 {
 	struct FakeUart* data = dev->data;
-	data->Callback = callback;
-	data->UserData = userData;
-	return 0;
+	int result = 0;
+	K_SPINLOCK(&data->Lock)
+	{
+		result = callback != NULL ? data->Faults.CallbackError : 0;
+		if (result == 0)
+		{
+			data->Callback = callback;
+			data->UserData = userData;
+		}
+	}
+	return result;
 }
 
 static int Enable(const struct device* dev, uint8_t* buffer, size_t length, int32_t timeout)
@@ -81,8 +96,10 @@ static int Enable(const struct device* dev, uint8_t* buffer, size_t length, int3
 	struct FakeUart* data = dev->data;
 	atomic_inc(&data->EnableCount);
 	int result = 0;
+	void (*onEnable)(const struct device*) = NULL;
 	K_SPINLOCK(&data->Lock)
 	{
+		onEnable = data->Faults.OnEnable;
 		if (data->Faults.EnableFailures > 0)
 		{
 			--data->Faults.EnableFailures;
@@ -103,6 +120,10 @@ static int Enable(const struct device* dev, uint8_t* buffer, size_t length, int3
 		struct uart_event event = {.type = UART_RX_BUF_REQUEST};
 		data->Callback(dev, &event, data->UserData);
 		k_sem_give(&data->Enabled);
+		if (onEnable != NULL)
+		{
+			onEnable(dev);
+		}
 	}
 	return result;
 }
@@ -110,32 +131,29 @@ static int Enable(const struct device* dev, uint8_t* buffer, size_t length, int3
 static int ProvideBuffer(const struct device* dev, uint8_t* buffer, size_t length)
 {
 	struct FakeUart* data = dev->data;
+	atomic_inc(&data->ResponseCount);
 	int result = 0;
 	enum SerialTestBufferAction action = SerialTestNoAction;
 	K_SPINLOCK(&data->Lock)
 	{
 		action = data->Faults.BufferAction;
 		data->Faults.BufferAction = SerialTestNoAction;
-		if (action == SerialTestHoldDisabledBeforeAccept)
+		if (action == SerialTestRequestBeforeBusy)
+		{
+			result = -EBUSY;
+		}
+		else if (action == SerialTestHoldDisabledBeforeAccept || action == SerialTestDisableBeforeReject)
 		{
 			result = -EACCES;
 		}
 		else if (data->Faults.BufferError != 0)
 		{
 			result = data->Faults.BufferError;
-			if (data->Faults.BufferFailures > 1)
-			{
-				--data->Faults.BufferFailures;
-			}
-			else
-			{
-				data->Faults.BufferError = 0;
-				data->Faults.BufferFailures = 0;
-			}
+			data->Faults.BufferError = 0;
 		}
-		else if (data->Next != NULL || buffer == data->Buffer)
+		else if (data->Buffer == NULL || data->Next != NULL || buffer == data->Buffer)
 		{
-			result = -EBUSY;
+			result = data->Buffer == NULL ? -EACCES : -EBUSY;
 		}
 		else
 		{
@@ -143,11 +161,15 @@ static int ProvideBuffer(const struct device* dev, uint8_t* buffer, size_t lengt
 			data->NextSize = length;
 		}
 	}
-	if (action != SerialTestNoAction)
+	if (action == SerialTestRequestBeforeBusy)
 	{
-		__ASSERT_NO_MSG(!k_is_in_isr());
+		SerialTestRequestBuffer(dev);
+	}
+	else if (action != SerialTestNoAction)
+	{
+		__ASSERT(!k_is_in_isr(), "Serial fake: test response action requires thread context");
 		const int disabled = Disable(dev);
-		__ASSERT_NO_MSG(disabled == 0);
+		__ASSERT(disabled == 0, "Serial fake: test action failed to disable UART");
 		ARG_UNUSED(disabled);
 	}
 	if (action == SerialTestHoldDisabledBeforeAccept)
@@ -168,8 +190,10 @@ static int Disable(const struct device* dev)
 	atomic_inc(&data->DisableCount);
 	int result = 0;
 	bool deferred = false;
+	void (*onDisable)(const struct device*) = NULL;
 	K_SPINLOCK(&data->Lock)
 	{
+		onDisable = data->Faults.OnDisable;
 		if (data->Faults.DisableFailures != 0)
 		{
 			--data->Faults.DisableFailures;
@@ -183,12 +207,22 @@ static int Disable(const struct device* dev)
 	}
 	if (result != 0)
 	{
+		if (result == -EFAULT)
+		{
+			// 当前 STM32 驱动已关闭时仍同步报告 DISABLED，不伪造缓冲释放。
+			struct uart_event disabled = {.type = UART_RX_DISABLED};
+			Emit(dev, &disabled);
+		}
 		return result;
 	}
 	if (deferred)
 	{
 		k_sem_give(&data->DisableEntered);
 		return 0;
+	}
+	if (onDisable != NULL)
+	{
+		onDisable(dev);
 	}
 	uint8_t* buffer = NULL;
 	uint8_t* next = NULL;
@@ -217,8 +251,14 @@ static int Disable(const struct device* dev)
 
 static int ErrCheck(const struct device* dev)
 {
-	ARG_UNUSED(dev);
-	return 0;
+	struct FakeUart* data = dev->data;
+	int result = 0;
+	K_SPINLOCK(&data->Lock)
+	{
+		result = data->Faults.LineErrors;
+		data->Faults.LineErrors = 0;
+	}
+	return result;
 }
 
 static int PollIn(const struct device* dev, unsigned char* byte)
@@ -227,7 +267,7 @@ static int PollIn(const struct device* dev, unsigned char* byte)
 	int result = -1;
 	K_SPINLOCK(&data->Lock)
 	{
-		if (data->Faults.PollError != 0)
+		if (data->Faults.PollError != 0 && data->Faults.PollBeforeError == 0)
 		{
 			result = data->Faults.PollError;
 			data->Faults.PollError = 0;
@@ -235,6 +275,10 @@ static int PollIn(const struct device* dev, unsigned char* byte)
 		else if (ring_buf_get(&data->Fifo, byte, 1) != 0)
 		{
 			result = 0;
+			if (data->Faults.PollError != 0)
+			{
+				--data->Faults.PollBeforeError;
+			}
 		}
 	}
 	return result;
@@ -243,13 +287,16 @@ static int PollIn(const struct device* dev, unsigned char* byte)
 static int FifoRead(const struct device* dev, uint8_t* bytes, int size)
 {
 	struct FakeUart* data = dev->data;
+	__ASSERT(data->CallbackActive, "Serial fake: FIFO API called outside callback");
+	__ASSERT(data->CallbackThread == k_current_get(), "Serial fake: FIFO callback thread changed");
+	__ASSERT(data->CallbackInIsr == k_is_in_isr(), "Serial fake: FIFO callback ISR context changed");
 	int length = 0;
 	K_SPINLOCK(&data->Lock)
 	{
-		if (data->Faults.FifoError != 0)
+		if (data->Faults.FifoReadError != 0)
 		{
-			length = data->Faults.FifoError;
-			data->Faults.FifoError = 0;
+			length = data->Faults.FifoReadError;
+			data->Faults.FifoReadError = 0;
 		}
 		else
 		{
@@ -263,13 +310,30 @@ static int IrqReady(const struct device* dev)
 {
 	struct FakeUart* data = dev->data;
 	int ready = 0;
-	K_SPINLOCK(&data->Lock) { ready = data->IrqEnabled && !ring_buf_is_empty(&data->Fifo); }
+	K_SPINLOCK(&data->Lock)
+	{
+		if (data->CallbackActive && data->Faults.ReadyError != 0)
+		{
+			ready = data->Faults.ReadyError;
+			data->Faults.ReadyError = 0;
+		}
+		else
+		{
+			ready = data->CallbackActive ? data->ReadyCached : data->IrqEnabled && !ring_buf_is_empty(&data->Fifo);
+		}
+		if (data->CallbackActive && data->Faults.EdgeTriggeredReady)
+		{
+			data->ReadyCached = false;
+		}
+	}
 	return ready;
 }
 
 static void IrqUpdate(const struct device* dev)
 {
-	ARG_UNUSED(dev);
+	struct FakeUart* data = dev->data;
+	__ASSERT(data->CallbackActive, "Serial fake: FIFO API called outside callback");
+	K_SPINLOCK(&data->Lock) { data->ReadyCached = data->IrqEnabled && !ring_buf_is_empty(&data->Fifo); }
 }
 
 static void IrqCallbackSet(const struct device* dev, uart_irq_callback_user_data_t callback, void* userData)
@@ -283,7 +347,11 @@ static void InvokeInterrupt(const void* argument)
 {
 	const struct device* dev = argument;
 	struct FakeUart* data = dev->data;
+	data->CallbackThread = k_current_get();
+	data->CallbackInIsr = k_is_in_isr();
+	data->CallbackActive = true;
 	data->IrqCallback(dev, data->IrqUserData);
+	data->CallbackActive = false;
 }
 
 static void IrqEnable(const struct device* dev)
@@ -317,103 +385,57 @@ static DEVICE_API(uart, api) = {
     .rx_disable = Disable,
 };
 
-static struct FakeUart ports[8];
+enum
+{
+	SerialTestPortCount = 17,
+	UnreadyPort = 10,
+};
+static struct FakeUart ports[SerialTestPortCount] = {[UnreadyPort] = {.FailInit = true}};
 
-DEVICE_DEFINE(
-    serial_test_0,
-    "serial_test_0",
-    Init,
-    NULL,
-    &ports[0],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_1,
-    "serial_test_1",
-    Init,
-    NULL,
-    &ports[1],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_2,
-    "serial_test_2",
-    Init,
-    NULL,
-    &ports[2],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
+#define SERIAL_TEST_DEVICE(index)                                                                                      \
+	DEVICE_DEFINE(                                                                                                     \
+	    serial_test_##index, "serial_test_" #index, Init, NULL, &ports[index], NULL, POST_KERNEL,                      \
+	    CONFIG_SERIAL_INIT_PRIORITY, &api                                                                              \
+	)
 
+SERIAL_TEST_DEVICE(0);
+SERIAL_TEST_DEVICE(1);
+SERIAL_TEST_DEVICE(2);
+SERIAL_TEST_DEVICE(3);
+SERIAL_TEST_DEVICE(4);
+SERIAL_TEST_DEVICE(5);
+SERIAL_TEST_DEVICE(6);
+SERIAL_TEST_DEVICE(7);
+SERIAL_TEST_DEVICE(8);
+SERIAL_TEST_DEVICE(9);
+SERIAL_TEST_DEVICE(10);
+SERIAL_TEST_DEVICE(11);
+SERIAL_TEST_DEVICE(12);
+SERIAL_TEST_DEVICE(13);
+SERIAL_TEST_DEVICE(15);
+SERIAL_TEST_DEVICE(16);
+
+static DEVICE_API(uart, unsupportedApi) = {.poll_in = PollIn};
 DEVICE_DEFINE(
-    serial_test_3,
-    "serial_test_3",
+    serial_test_14,
+    "serial_test_14",
     Init,
     NULL,
-    &ports[3],
+    &ports[14],
     NULL,
     POST_KERNEL,
     CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_4,
-    "serial_test_4",
-    Init,
-    NULL,
-    &ports[4],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_5,
-    "serial_test_5",
-    Init,
-    NULL,
-    &ports[5],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_6,
-    "serial_test_6",
-    Init,
-    NULL,
-    &ports[6],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
-);
-DEVICE_DEFINE(
-    serial_test_7,
-    "serial_test_7",
-    Init,
-    NULL,
-    &ports[7],
-    NULL,
-    POST_KERNEL,
-    CONFIG_SERIAL_INIT_PRIORITY,
-    &api
+    &unsupportedApi
 );
 
 const struct device* SerialTestDevice(size_t index)
 {
 	static const struct device* const devices[] = {
-	    DEVICE_GET(serial_test_0), DEVICE_GET(serial_test_1), DEVICE_GET(serial_test_2), DEVICE_GET(serial_test_3),
-	    DEVICE_GET(serial_test_4), DEVICE_GET(serial_test_5), DEVICE_GET(serial_test_6), DEVICE_GET(serial_test_7),
+	    DEVICE_GET(serial_test_0),  DEVICE_GET(serial_test_1),  DEVICE_GET(serial_test_2),  DEVICE_GET(serial_test_3),
+	    DEVICE_GET(serial_test_4),  DEVICE_GET(serial_test_5),  DEVICE_GET(serial_test_6),  DEVICE_GET(serial_test_7),
+	    DEVICE_GET(serial_test_8),  DEVICE_GET(serial_test_9),  DEVICE_GET(serial_test_10), DEVICE_GET(serial_test_11),
+	    DEVICE_GET(serial_test_12), DEVICE_GET(serial_test_13), DEVICE_GET(serial_test_14), DEVICE_GET(serial_test_15),
+	    DEVICE_GET(serial_test_16),
 	};
 	return devices[index];
 }
@@ -424,22 +446,54 @@ void SerialTestSetFaults(const struct device* dev, struct SerialTestFaults fault
 	K_SPINLOCK(&data->Lock) { data->Faults = faults; }
 }
 
-void SerialTestFeed(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset)
+static void Feed(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset, bool isr)
 {
 	struct FakeUart* data = dev->data;
 	struct uart_event event = {.type = UART_RX_RDY};
 	K_SPINLOCK(&data->Lock)
 	{
-		__ASSERT_NO_MSG(data->Buffer != NULL && offset + length <= data->Size);
-		for (size_t i = 0; i < length; ++i)
-		{
-			data->Buffer[offset + i] = bytes[i];
-		}
+		__ASSERT(
+		    data->Buffer != NULL && offset + length <= data->Size, "Serial fake: test RX feed exceeds active DMA buffer"
+		);
+		memcpy(data->Buffer + offset, bytes, length);
 		event.data.rx.buf = data->Buffer;
 		event.data.rx.offset = offset;
 		event.data.rx.len = length;
 	}
-	Emit(dev, &event);
+	if (isr)
+	{
+		Emit(dev, &event);
+	}
+	else
+	{
+		data->Callback(dev, &event, data->UserData);
+	}
+}
+
+void SerialTestFeed(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset)
+{
+	Feed(dev, bytes, length, offset, true);
+}
+
+void SerialTestFeedThread(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset)
+{
+	Feed(dev, bytes, length, offset, false);
+}
+
+bool SerialTestCallbackRegistered(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	bool registered = false;
+	K_SPINLOCK(&data->Lock) { registered = data->Callback != NULL; }
+	return registered;
+}
+
+bool SerialTestIrqEnabled(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	bool enabled = false;
+	K_SPINLOCK(&data->Lock) { enabled = data->IrqEnabled; }
+	return enabled;
 }
 
 void SerialTestRotate(const struct device* dev)
@@ -447,6 +501,7 @@ void SerialTestRotate(const struct device* dev)
 	struct FakeUart* data = dev->data;
 	struct uart_event released = {.type = UART_RX_BUF_RELEASED};
 	bool receiving = false;
+	bool requestFirst = false;
 	enum SerialTestBufferAction action = SerialTestNoAction;
 	K_SPINLOCK(&data->Lock)
 	{
@@ -456,9 +511,16 @@ void SerialTestRotate(const struct device* dev)
 		data->Next = NULL;
 		receiving = data->Buffer != NULL;
 		action = data->Faults.BufferAction;
+		requestFirst = receiving && data->Faults.RequestBeforeRelease && action == SerialTestNoAction;
+	}
+	struct uart_event event = {.type = receiving ? UART_RX_BUF_REQUEST : UART_RX_DISABLED};
+	if (requestFirst)
+	{
+		Emit(dev, &event);
+		Emit(dev, &released);
+		return;
 	}
 	Emit(dev, &released);
-	struct uart_event event = {.type = receiving ? UART_RX_BUF_REQUEST : UART_RX_DISABLED};
 	if (action == SerialTestNoAction)
 	{
 		Emit(dev, &event);
@@ -467,6 +529,12 @@ void SerialTestRotate(const struct device* dev)
 	{
 		data->Callback(dev, &event, data->UserData);
 	}
+}
+
+void SerialTestRequestBuffer(const struct device* dev)
+{
+	struct uart_event request = {.type = UART_RX_BUF_REQUEST};
+	Emit(dev, &request);
 }
 
 void SerialTestStop(const struct device* dev, int reason)
@@ -480,7 +548,7 @@ void SerialTestDisable(const struct device* dev)
 	const int result = Disable(dev);
 	if (result != 0)
 	{
-		__ASSERT_NO_MSG(false);
+		__ASSERT(false, "Serial fake: test disable returned an error");
 	}
 }
 
@@ -508,10 +576,16 @@ int SerialTestWaitSupplied(const struct device* dev)
 	return k_sem_take(&data->Supplied, K_SECONDS(1));
 }
 
+int SerialTestResponseCount(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	return (int)atomic_get(&data->ResponseCount);
+}
+
 int SerialTestEnableCount(const struct device* dev)
 {
 	struct FakeUart* data = dev->data;
-	return atomic_get(&data->EnableCount);
+	return (int)atomic_get(&data->EnableCount);
 }
 
 size_t SerialTestBufferSize(const struct device* dev)
@@ -531,7 +605,7 @@ int SerialTestWaitDisable(const struct device* dev)
 int SerialTestDisableCount(const struct device* dev)
 {
 	struct FakeUart* data = dev->data;
-	return atomic_get(&data->DisableCount);
+	return (int)atomic_get(&data->DisableCount);
 }
 
 void SerialTestFifoFeed(const struct device* dev, const uint8_t* bytes, size_t length, bool isr)
@@ -539,7 +613,7 @@ void SerialTestFifoFeed(const struct device* dev, const uint8_t* bytes, size_t l
 	struct FakeUart* data = dev->data;
 	size_t written = 0;
 	K_SPINLOCK(&data->Lock) { written = ring_buf_put(&data->Fifo, bytes, length); }
-	__ASSERT_NO_MSG(written == length);
+	__ASSERT(written == length, "Serial fake: test FIFO overflow");
 	if (IrqReady(dev) && data->IrqCallback != NULL)
 	{
 		if (isr)
