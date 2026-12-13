@@ -11,6 +11,9 @@ namespace
 using namespace breeze::gimbal;
 using namespace robotpilots::algorithm;
 constexpr float PERIOD = 360.0F;
+// 命令缓存锁等待上限(ms): InMachTarget 约 14ms 更新一次, InTick 约 2ms 一次
+constexpr std::int32_t CMD_LOCK_TIMEOUT_MS = 14;
+constexpr std::int32_t TICK_LOCK_TIMEOUT_MS = 1;
 
 constexpr Pid<float>::Config MkPidConf(PidParam param)
 {
@@ -91,6 +94,8 @@ struct Yaw2Pitch2PidModule::Impl
 	models::GimbalCmd CmdCache = {
 		.Mode = models::GimbalControlMode::Sleep,
 	};
+	k_mutex CmdMutex{};                                                      // 保护命令缓存读写
+	models::GimbalControlMode ModeCache = models::GimbalControlMode::Sleep; // 上一周期已应用的模式
 	std::int64_t LastTime = 0;
 
 	Impl(Yaw2Pitch2PidModule& self, const Param& param)
@@ -102,17 +107,19 @@ struct Yaw2Pitch2PidModule::Impl
 	      BodyPitchControllers(Parameters.BodyPitch),
 	      YawZero(Parameters.YawZero),
 	      BodyPitchZero(Parameters.BodyPitchZero)
-	{}
+	{
+		k_mutex_init(&CmdMutex);
+	}
 
 	void CheckMode(models::GimbalControlMode mode)
 	{
-		if (mode != CmdCache.Mode)
+		if (mode != ModeCache)
 		{
 			HeadYawControllers.Reset();
 			BodyYawControllers.Reset();
 			HeadPitchControllers.Reset();
 			BodyPitchControllers.Reset();
-			CmdCache.Mode = mode;
+			ModeCache = mode;
 		}
 	}
 
@@ -213,6 +220,21 @@ struct Yaw2Pitch2PidModule::Impl
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
     : InMachTarget([this](const models::GimbalCmd& cmd) {
+	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(CMD_LOCK_TIMEOUT_MS)) != 0)
+	      {
+		      return;
+	      }
+	      _impl.CmdCache = cmd;
+	      k_mutex_unlock(&_impl.CmdMutex);
+      }),
+      InTick([this]() {
+	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(TICK_LOCK_TIMEOUT_MS)) != 0)
+	      {
+		      return;
+	      }
+	      const auto cmd = _impl.CmdCache;
+	      k_mutex_unlock(&_impl.CmdMutex);
+
 	      const auto& target = cmd.Target;
 	      switch (cmd.Mode)
 	      {

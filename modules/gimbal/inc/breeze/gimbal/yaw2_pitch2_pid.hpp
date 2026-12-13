@@ -88,9 +88,15 @@ class Yaw2Pitch2PidModule
 public:
 	/**
 	 * @brief 云台控制命令 (控制模式 + 目标姿态), 目标姿态的 Roll 被忽略
+	 * @note 仅更新内部缓存, 解算在 InTick 中执行
 	 *
 	 */
 	ramen::Pushable<models::GimbalCmd> InMachTarget;
+	/**
+	 * @brief 周期性更新接口, 使用缓存的命令执行解算并推送电机输出
+	 *
+	 */
+	ramen::Pushable<> InTick;
 	/**
 	 * @brief 头的Imu数据
 	 *
