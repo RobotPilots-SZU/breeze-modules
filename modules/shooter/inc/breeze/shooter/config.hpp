@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <breeze/shooter/heat_limiter.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <etl/array.h>
@@ -138,6 +139,10 @@ struct ShooterConfig
 	etl::array<FricConfig, FricCount> FricConf{}; ///< 摩擦轮配置
 	float FricReverseSpeed{};                     ///< 整组清堵反转速度大小(rpm), 正值
 	FeedConfig FeedConf{};                        ///< 拨盘配置
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	/// 必须显式提供; 仅在构造 Module/Shooter 时读取, 子模块保存配置副本.
+	const ShootHeatLimitConfig& HeatLimitConf;
+#endif
 };
 
 } // namespace breeze::shooter

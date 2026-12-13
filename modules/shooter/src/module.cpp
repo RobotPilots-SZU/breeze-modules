@@ -24,7 +24,8 @@ namespace breeze::shooter
 namespace
 {
 static_assert(
-	std::atomic<breeze::models::FiringIntent>::is_always_lock_free && std::atomic<float>::is_always_lock_free
+    std::atomic<breeze::models::FiringIntent>::is_always_lock_free && std::atomic<float>::is_always_lock_free &&
+    std::atomic<std::uint16_t>::is_always_lock_free
 );
 } // namespace
 
@@ -34,6 +35,11 @@ struct Module<FricCount>::Impl
 	Shooter<FricCount> Controller;
 	std::atomic<breeze::models::FiringIntent> Command{breeze::models::FiringIntent::Sleep};
 	etl::array<std::atomic<float>, FricCount> FricTargetSpeeds{};
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	std::atomic<std::uint16_t> CurrentHeat{};
+	std::atomic<std::uint16_t> HeatLimit{};
+	std::atomic<std::uint16_t> AllowShootCount{};
+#endif
 	std::atomic<float> FeedTargetSpeed{}; ///< 拨盘目标角速度(°/s)
 	std::uint32_t LastCycle{};
 	bool TimeInitialized{};
@@ -64,6 +70,11 @@ struct Module<FricCount>::Impl
 
 		ShooterInput<FricCount> input{
 		    .Command = Command.load(std::memory_order_relaxed),
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+		    .CurrentHeat = {CurrentHeat.load(std::memory_order_relaxed)},
+		    .HeatLimit = {HeatLimit.load(std::memory_order_relaxed)},
+		    .AllowShootCount = {AllowShootCount.load(std::memory_order_relaxed)},
+#endif
 		    .FeedTargetSpeed = FeedTargetSpeed.load(std::memory_order_relaxed)
 		};
 		for (std::size_t i = 0; i < FricCount; ++i)
@@ -105,7 +116,23 @@ Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_seq
 	         _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
          }...}},
          .FeedTargetSpeed =
-             [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); }}
+             [this](const float& speed) { _impl->FeedTargetSpeed.store(speed, std::memory_order_relaxed); },
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+         .CurrentHeat = [this](
+                            const breeze::models::Heat& value
+                        ) { _impl->CurrentHeat.store(value.Value, std::memory_order_relaxed); },
+         .HeatLimit = [this](
+                          const breeze::models::Heat& value
+                      ) { _impl->HeatLimit.store(value.Value, std::memory_order_relaxed); },
+         .AllowShootCount = [this](
+                                const breeze::models::AmmoCount& value
+                            ) { _impl->AllowShootCount.store(value.Value, std::memory_order_relaxed); },
+#else
+         .CurrentHeat = [](const breeze::models::Heat&) {},
+         .HeatLimit = [](const breeze::models::Heat&) {},
+         .AllowShootCount = [](const breeze::models::AmmoCount&) {},
+#endif
+         }
 {
 	static Impl impl(config);
 	_impl = &impl;

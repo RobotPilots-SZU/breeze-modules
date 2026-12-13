@@ -24,7 +24,11 @@ Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf)
 template <std::size_t FricCount>
 template <std::size_t... Indices>
 Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf, std::index_sequence<Indices...>)
-    : _fricReverseSpeed(conf.FricReverseSpeed),
+    :
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+      _heatLimiter(conf.HeatLimitConf),
+#endif
+      _fricReverseSpeed(conf.FricReverseSpeed),
       _fric{{Fric(conf.FricConf[Indices])...}},
       _feed(conf.FeedConf)
 {}
@@ -37,28 +41,37 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 		Reset();
 		return;
 	}
-	const bool singleRequested =
-	    input.Command == breeze::models::FiringIntent::Once && _controlInfo.LastCommand != breeze::models::FiringIntent::Once;
+	const bool singleRequested = input.Command == breeze::models::FiringIntent::Once &&
+	                             _controlInfo.LastCommand != breeze::models::FiringIntent::Once;
 	_controlInfo.LastCommand = input.Command;
 	if (_controlInfo.State == ShootState::Sleep)
 	{
 		_controlInfo.State = ShootState::Init;
 	}
 
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	const auto limit = _heatLimiter.Update(input.CurrentHeat, input.HeatLimit, input.AllowShootCount);
+	const bool allowShoot = limit.AllowShoot;
+	const float feedTargetSpeed = input.FeedTargetSpeed * limit.SpeedCoefficient;
+#else
+	constexpr bool allowShoot = true;
+	const float feedTargetSpeed = input.FeedTargetSpeed;
+#endif
+
 	UpdateFric(input.FricFeedbacks, input.FricTargetSpeeds, dtSeconds);
 	const bool fricReady =
 	    std::all_of(_fric.begin(), _fric.end(), [](const Fric& fric) { return fric.GetStatus().Ready; });
 	FeedCmd command{};
-	if (_controlInfo.State == ShootState::Running && fricReady)
+	if (_controlInfo.State == ShootState::Running && fricReady && allowShoot)
 	{
 		if (singleRequested && _feed.GetStatus().State == FeedState::Running)
 		{
 			command.Command = FeedCommand::Single;
 		}
-		else if (input.Command == breeze::models::FiringIntent::Continuosly && input.FeedTargetSpeed > 0.0f)
+		else if (input.Command == breeze::models::FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
 		{
 			command.Command = FeedCommand::Repeat;
-			command.TargetSpeed = input.FeedTargetSpeed;
+			command.TargetSpeed = feedTargetSpeed;
 		}
 	}
 	_feed.Update(_controlInfo.State, command, input.Feed, dtSeconds);
@@ -85,9 +98,8 @@ void Shooter<FricCount>::UpdateFric(
 			_controlInfo.FricReverseElapsedSeconds = 0.0f;
 		}
 	}
-	if (!_controlInfo.FricReversing && std::any_of(feedbacks.begin(), feedbacks.end(), [](const FricFeedback& feedback) {
-		    return feedback.Stuck;
-	    }))
+	if (!_controlInfo.FricReversing &&
+	    std::any_of(feedbacks.begin(), feedbacks.end(), [](const FricFeedback& feedback) { return feedback.Stuck; }))
 	{
 		_controlInfo.FricReversing = true;
 		_controlInfo.FricReverseElapsedSeconds = 0.0f;
