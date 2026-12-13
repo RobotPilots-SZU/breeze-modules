@@ -1,21 +1,28 @@
 zephyr_library_named(breeze_shooter)
 
-file(GLOB SHOOTER_SOURCE CONFIGURE_DEPENDS
-    PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
+zephyr_library_sources(
+    src/module.cpp
+    src/shooter.cpp
+    src/feed.cpp
+    src/fric.cpp
 )
-zephyr_library_sources(${SHOOTER_SOURCE})
 
 target_include_directories(breeze_shooter
-    PUBLIC
-        "inc"
-	PRIVATE
-		"src"
+    PUBLIC "inc"
+    PRIVATE "src"
 )
-target_link_libraries(breeze_shooter
-    PUBLIC
+target_link_libraries(breeze_shooter PUBLIC
+    ramenx
+    breeze::module::models
+    robotpilots::algorithm
+)
+
+if(CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER)
+    add_library(breeze_shooter_speed_adapter INTERFACE)
+    target_include_directories(breeze_shooter_speed_adapter INTERFACE "inc")
+    target_link_libraries(breeze_shooter_speed_adapter INTERFACE
         ramenx
         breeze::module::models
-        robotpilots::algorithm
-        breeze::module::models
-)
+    )
+    add_library(breeze::module::shooter_speed_adapter ALIAS breeze_shooter_speed_adapter)
+endif()

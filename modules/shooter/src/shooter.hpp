@@ -16,6 +16,7 @@
 #include "fric.hpp"
 #include "state.hpp"
 #include <breeze/models/control.hpp>
+#include <breeze/models/game.hpp>
 #include <breeze/shooter/config.hpp>
 #include <breeze/shooter/io.hpp>
 #include <cstddef>
@@ -33,9 +34,14 @@ template <std::size_t FricCount>
 struct ShooterInput
 {
 	breeze::models::FiringIntent Command{breeze::models::FiringIntent::Sleep}; ///< Sleep 卸力, 其它命令唤醒并准备拨弹
-	etl::array<float, FricCount> FricTargetSpeeds{}; ///< 各轮目标转速大小(rpm), 非负
-	float FeedTargetSpeed{}; ///< 连发目标角速度大小(°/s), 非负, 零值暂停连发
-	FeedFeedback Feed{}; ///< 拨盘轴原始反馈与设备层堵转状态
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	breeze::models::Heat CurrentHeat{};
+	breeze::models::Heat HeatLimit{};
+	breeze::models::AmmoCount AllowShootCount{};
+#endif
+	etl::array<float, FricCount> FricTargetSpeeds{};     ///< 各轮目标转速大小(rpm), 非负
+	float FeedTargetSpeed{};                             ///< 连发目标角速度大小(°/s), 非负, 零值暂停连发
+	FeedFeedback Feed{};                                 ///< 拨盘轴原始反馈与设备层堵转状态
 	etl::array<FricFeedback, FricCount> FricFeedbacks{}; ///< 各摩擦轮原始反馈与设备层堵转状态
 };
 
@@ -53,7 +59,7 @@ struct ShooterControlInfo
 
 /**
  * @brief 集成摩擦轮与拨盘的发射控制器
- * @note 目标速度和发射决策由应用层提供, 本类只协调机械动作.
+ * @note 应用层提供原始命令、目标速度与热量弹量, 本类限制拨弹并协调机械动作.
  *       仅实例化 2、3、6 路, 模板实现在 shooter.cpp 中独立编译.
  * @tparam FricCount 摩擦轮数量
  */
@@ -74,7 +80,7 @@ public:
 	 * @param input 本周期完整输入
 	 * @param dtSeconds 控制周期(s)
 	 * @note Sleep 立即中止动作并卸力; 其它命令唤醒, 准备完成后才接收拨弹请求.
-	 *       Init、忙碌或未到速时收到的单发边沿均不缓存; 保持 Once 不重复发射.
+	 *       热量或弹量不足、Init、忙碌或未到速时收到的单发边沿均不缓存; 保持 Once 不重复发射.
 	 *       Continuosly 且拨盘目标速度大于零时连发; Idle、未到速或摩擦轮清堵时下发 Hold.
 	 *       Hold 下已开始的单发或拨盘清堵继续完成; 拨盘目标速度为零不禁止单发.
 	 */
@@ -142,6 +148,9 @@ private:
 	    float dtSeconds
 	);
 
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	HeatLimiter _heatLimiter; ///< 先于电机控制对象构造, Update 内先更新限制再控制拨盘
+#endif
 	const float _fricReverseSpeed; ///< 整组清堵反转速度大小(rpm)
 	ShooterControlInfo _controlInfo{};
 

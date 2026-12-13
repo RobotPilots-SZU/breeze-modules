@@ -2,10 +2,24 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config BREEZE_MODULE_SHOOTER
-	bool "Shooter module"
+	bool "Shooter motor control"
 	help
-	  Shooter control module. Consumes shooter command topics, drives the
-	  shooter motors, and publishes shooter state.
+	  Drives the friction wheels and feeder from firing intent and target speeds.
+
+config BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+	bool "Shooter heat and ammunition limiter"
+	depends on BREEZE_MODULE_SHOOTER && CPP
+	help
+	  Constructs the heat limiter before Shooter starts controlling motors.
+	  Requires an explicit ShootHeatLimitConfig in ShooterConfig.
+	  Shooter updates the limiter before calculating feeder commands.
+
+config BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	bool "Shooter speed adaptation interface"
+	depends on BREEZE_MODULE_SHOOTER && CPP
+	help
+	  Exposes the independent projectile speed adaptation dataflow interface.
+	  Speed correction algorithms are not implemented yet.
 
 if BREEZE_MODULE_SHOOTER
 

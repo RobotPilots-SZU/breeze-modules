@@ -15,6 +15,7 @@
 #include "config.hpp"
 #include <breeze/models/control.hpp>
 #include <breeze/models/device.hpp>
+#include <breeze/models/game.hpp>
 #include <cstddef>
 #include <etl/array.h>
 #include <ramen.hpp>
@@ -42,6 +43,8 @@ public:
 	 * @note 反馈保留电机原始极性; 拨盘反馈须由提供方换算为拨盘输出轴坐标,
 	 *       模块将反馈转速从 rpm 转为 °/s; 保留标定零点, 多圈角度归一化至 [0, 360).
 	 *       堵转状态由设备层判断与解除.
+	 *       启用限制时, 应用须在 Tick 前提供热量与弹量数据; 各输入只保存最新值.
+	 *       热量与弹量端口始终存在; 关闭热量限制功能时忽略对应输入.
 	 */
 	struct Input
 	{
@@ -49,6 +52,9 @@ public:
 		ramen::Pushable<breeze::models::FiringIntent> Command; ///< 默认为 Sleep; 由应用层决定唤醒、待命或发射
 		etl::array<ramen::Pushable<breeze::models::Rpm<float>>, FricCount> FricTargetSpeeds; ///< 逐轮目标转速大小, 非负
 		ramen::Pushable<float> FeedTargetSpeed; ///< 连发目标角速度大小(°/s), 非负; 零值暂停连发
+		ramen::Pushable<breeze::models::Heat> CurrentHeat;          ///< 当前热量, 默认零
+		ramen::Pushable<breeze::models::Heat> HeatLimit;            ///< 热量上限, 默认零
+		ramen::Pushable<breeze::models::AmmoCount> AllowShootCount; ///< 剩余弹量, 默认零
 		etl::array<ramen::Puller<breeze::models::MotorReport>, FricCount> FricFeedback{}; ///< 仅消费 Speed
 		ramen::Puller<breeze::models::MotorReport> FeedFeedback{}; ///< 拨盘输出轴角度(°)、转速(rpm)
 		etl::array<ramen::Puller<bool>, FricCount> FricStuck{};
