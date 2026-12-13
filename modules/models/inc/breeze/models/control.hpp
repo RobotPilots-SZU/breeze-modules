@@ -58,9 +58,10 @@ struct ControlCmd
  */
 enum class GimbalControlMode : std::uint8_t
 {
-	None,
+	Sleep,      ///< 失能模式
 	Gyro,       ///< 陀螺仪模式
 	Mechanical, ///< 机械模式
+	Hole,       ///< 狗洞模式
 };
 
 /**
@@ -70,7 +71,7 @@ enum class GimbalControlMode : std::uint8_t
 struct GimbalCmd : ControlCmd
 {
 	GimbalControlMode Mode; ///< 云台控制模式
-	Degree<float> Pitch;    ///< Pitch. 正值表示向上.
+	Posture Target;         ///< 目标姿态
 	bool operator==(const GimbalCmd&) const = default;
 };
 
