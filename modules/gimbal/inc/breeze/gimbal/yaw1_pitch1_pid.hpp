@@ -20,6 +20,8 @@
 namespace breeze::gimbal
 {
 
+class Debug;
+
 struct PidParam
 {
 	/**
@@ -57,6 +59,8 @@ struct PidParam
 	 *
 	 */
 	float InputDeadband;
+
+	bool operator==(const PidParam&) const = default;
 };
 struct MotorParam
 {
@@ -131,6 +135,11 @@ public:
 	void Start();
 	/** @brief 清除两轴所有PID状态 */
 	void Reset();
+
+#ifdef CONFIG_BREEZE_MODULE_GIMBAL_DEBUG
+	/** @brief 启动前接入应用持有的调试对象, 该对象须覆盖模块的使用期。 */
+	void AttachDebug(Debug& debug);
+#endif
 
 private:
 	struct Impl;
