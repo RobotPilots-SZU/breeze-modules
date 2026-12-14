@@ -159,7 +159,7 @@ ZTEST(gimbal, integral_limit_and_separation)
 	param.Pitch.Gyro.Angle = {.Ki = 1.0F, .InteralSeperation = 5.0F};
 	Rig rig(param);
 	rig.Step(10.0F, 1.0F);
-	zassert_true(rig.PitchOutput.Torque.Value > 0.0F);
+	zassert_true(rig.PitchOutput.Torque()->Value > 0.0F);
 	rig.Step(10.0F, 10.0F);
 	rig.Expect(0.05F, 0.0F);
 }
