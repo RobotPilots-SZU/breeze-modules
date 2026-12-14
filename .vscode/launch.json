@@ -3,6 +3,30 @@
 	// 悬停以查看现有属性的描述。
 	// 欲了解更多信息，请访问: https://go.microsoft.com/fwlink/?linkid=830387
 	"version": "0.2.0",
+	"inputs": [
+		{
+			"id": "buildTarget",
+			"type": "command",
+			"command": "shellCommand.execute",
+			"args": {
+				"command": "python3 -c \"import os, glob; elfs = glob.glob('build/**/zephyr.elf', recursive=True); print('\\n'.join(os.path.dirname(os.path.dirname(p)) for p in elfs))\"",
+				"cwd": "${workspaceFolder}",
+				"useFirstResult": false,
+				"rememberPrevious": true,
+				"taskId": "zephyrBuildTarget"
+			}
+		},
+		{
+			"id": "openocdCfg",
+			"type": "command",
+			"command": "shellCommand.execute",
+			"args": {
+				"command": "python3 -c \"import re, os; txt = open('${input:buildTarget}/zephyr/runners.yaml').read(); m = re.search(r'board_dir:\\s*(.+)', txt); print(os.path.join(m.group(1).strip(), 'support', 'openocd.cfg') if m else '')\"",
+				"cwd": "${workspaceFolder}",
+				"useFirstResult": true
+			}
+		}
+	],
 	"configurations": [
 		{
 			"name": "Debug native_sim",
@@ -15,6 +39,73 @@
 			"environment": [],
 			"externalConsole": false,
 			"MIMode": "gdb",
+		},
+		{
+			"name": "Zephyr OpenOCD Debug (Auto Flash)",
+			"cwd": "${workspaceFolder}",
+			"executable": "${workspaceFolder}/${input:buildTarget}/zephyr/zephyr.elf",
+			"request": "launch",
+			"type": "cortex-debug",
+			"servertype": "openocd",
+			"configFiles": [
+				"${input:openocdCfg}"
+			],
+			"runToEntryPoint": "main",
+			"rtos": "Zephyr",
+			"rttConfig": {
+				"enabled": true,
+				"address": "auto",
+				"polling_interval": 10,
+				"rtt_start_retry": 1000,
+				"details": {
+					"autoOpen": true,
+					"useMessageBox": false
+				},
+				"decoders": [
+					{
+						"label": "Zephyr RTT",
+						"port": 0,
+						"type": "console"
+					}
+				]
+			},
+			"liveWatch": {
+				"enabled": true,
+				"samplesPerSecond": 10
+			}
+		},
+		{
+			"name": "Zephyr OpenOCD Debug (Attach)",
+			"cwd": "${workspaceFolder}",
+			"executable": "${workspaceFolder}/${input:buildTarget}/zephyr/zephyr.elf",
+			"request": "attach",
+			"type": "cortex-debug",
+			"servertype": "openocd",
+			"configFiles": [
+				"${input:openocdCfg}"
+			],
+			"rtos": "Zephyr",
+			"rttConfig": {
+				"enabled": true,
+				"address": "auto",
+				"polling_interval": 10,
+				"rtt_start_retry": 1000,
+				"details": {
+					"autoOpen": true,
+					"useMessageBox": false
+				},
+				"decoders": [
+					{
+						"label": "Zephyr RTT",
+						"port": 0,
+						"type": "console"
+					}
+				]
+			},
+			"liveWatch": {
+				"enabled": true,
+				"samplesPerSecond": 10
+			}
 		}
 	]
 }

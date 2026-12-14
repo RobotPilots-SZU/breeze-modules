@@ -4,7 +4,8 @@
 		"kylemicallefbonnici.dts-lsp",
 		"llvm-vs-code-extensions.vscode-clangd",
 		"xaver.clang-format",
-		"editorconfig.editorconfig"
+		"editorconfig.editorconfig",
+		"augustocdias.tasks-shell-input"
 	],
 	"unwantedRecommendations": []
 }

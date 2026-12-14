@@ -6,7 +6,7 @@ manifest:
   projects:
   - name: breeze
     url: https://github.com/RobotPilots-SZU/breeze
-    revision: 3a0bcb9119c4d4f89d1f0abc3532d657bf669d77
+    revision: 5d8bc9895bbe546b6b5f4d1cb1198ed3b95d2593
     path: zephyr-extras/breeze
   - name: algo
     url: https://github.com/RobotPilots-SZU/algo
@@ -18,7 +18,7 @@ manifest:
     path: zephyr-extras/ramenx
   - name: zephyr
     url: https://github.com/zephyrproject-rtos/zephyr
-    revision: 0c63b6bfeb0d5dc9f56a156be0248a61ab2bb6bc
+    revision: 41d10b59730406bbab4ca9f1fbbe9e96aafb4966
     path: zephyr-extras/zephyr
     west-commands: scripts/west-commands.yml
   - name: nanopb
