@@ -72,13 +72,17 @@ struct Rig
 
 	void Expect(float yaw, float pitch) const
 	{
+		const auto* yawTorque = YawOutput.Torque();
+		const auto* pitchTorque = PitchOutput.Torque();
+		zassert_not_null(yawTorque);
+		zassert_not_null(pitchTorque);
 		zassert_within(
-		    YawOutput.Torque.Value, yaw, 0.001F, "Yaw torque mismatch: got %f expected %f",
-		    static_cast<double>(YawOutput.Torque.Value), static_cast<double>(yaw)
+		    yawTorque->Value, yaw, 0.001F, "Yaw torque mismatch: got %f expected %f",
+		    static_cast<double>(yawTorque->Value), static_cast<double>(yaw)
 		);
 		zassert_within(
-		    PitchOutput.Torque.Value, pitch, 0.001F, "Pitch torque mismatch: got %f expected %f",
-		    static_cast<double>(PitchOutput.Torque.Value), static_cast<double>(pitch)
+		    pitchTorque->Value, pitch, 0.001F, "Pitch torque mismatch: got %f expected %f",
+		    static_cast<double>(pitchTorque->Value), static_cast<double>(pitch)
 		);
 	}
 };
