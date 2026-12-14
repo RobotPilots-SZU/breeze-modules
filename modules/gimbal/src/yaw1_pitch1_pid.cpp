@@ -1,3 +1,4 @@
+#include <breeze/models/unit.hpp>
 #include <breeze/gimbal/yaw1_pitch1_pid.hpp>
 #include <etl/algorithm.h>
 #include <limits>
@@ -107,8 +108,8 @@ struct Yaw1Pitch1PidModule::Impl
 		    YawControllers.Gyro.Update(target.Yaw.Value, feedback.Yaw.Value, feedback.YawRate.Value, delta);
 		const auto pitch =
 		    PitchControllers.Gyro.Update(target.Pitch.Value, feedback.Pitch.Value, feedback.PitchRate.Value, delta);
-		Self.OutYawMotor({.Torque = {yaw}});
-		Self.OutPitchMotor({.Torque = {pitch}});
+		Self.OutYawMotor(models::NewtonMeter{yaw});
+		Self.OutPitchMotor(models::NewtonMeter{pitch});
 	}
 
 	void UpdateMechanical(
@@ -125,8 +126,8 @@ struct Yaw1Pitch1PidModule::Impl
 		const auto pitch = PitchControllers.Mechanical.Update(
 		    target.Pitch.Value, pitchFeedback.Angle.Value, pitchFeedback.Speed.Value * 6.0F, delta
 		);
-		Self.OutYawMotor({.Torque = {yaw}});
-		Self.OutPitchMotor({.Torque = {pitch}});
+		Self.OutYawMotor(models::NewtonMeter<float>{yaw});
+		Self.OutPitchMotor(models::NewtonMeter<float>{pitch});
 	}
 
 	void Start() { LastTime = k_uptime_get(); }
@@ -154,8 +155,9 @@ Yaw1Pitch1PidModule::Yaw1Pitch1PidModule(Param param)
 	      else
 	      {
 		      _impl.CheckMode(models::GimbalControlMode::None);
-		      OutYawMotor({.Torque = {0}});
-		      OutPitchMotor({.Torque = {0}});
+			  // TODO: 改为电机失能输出, 而非发0扭矩
+		      OutYawMotor(models::NewtonMeter<float>{0.0f});
+		      OutPitchMotor(models::NewtonMeter<float>{0.0f});
 	      }
       }),
       _impl(*new (_storage) Impl{*this, param})
