@@ -70,11 +70,6 @@ struct MotorReport
 	 */
 	MultiTurnDegree<float> Angle;
 	/**
-	 * @brief 角度值
-	 *
-	 */
-	Degree<float> Angle;
-	/**
 	 * @brief 转速
 	 *
 	 */
