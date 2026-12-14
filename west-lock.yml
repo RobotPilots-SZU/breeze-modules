@@ -6,7 +6,7 @@ manifest:
   projects:
   - name: breeze
     url: https://github.com/RobotPilots-SZU/breeze
-    revision: 630417270eb11d3d2dfa89b9b5866ba11b18cf32
+    revision: 5d8bc9895bbe546b6b5f4d1cb1198ed3b95d2593
     path: zephyr-extras/breeze
   - name: algo
     url: https://github.com/RobotPilots-SZU/algo
