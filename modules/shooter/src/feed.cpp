@@ -27,7 +27,10 @@ float WrapAngle(float angle)
 } // namespace
 
 Feed::Feed(const FeedConfig& config)
-    : _config(config)
+    : _config(config),
+      _positionPid(MakePid(config.PositionPid)),
+      _positionSpeedPid(MakePid(config.PositionSpeedPid)),
+      _speedPid(MakePid(config.SpeedPid))
 {
 	assert(_config.Direction != MotorDirection::None);
 #ifndef NDEBUG
@@ -209,9 +212,9 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		return;
 	}
 
-	_config.PositionPid.Pid.Reset();
-	_config.PositionSpeedPid.Pid.Reset();
-	_config.SpeedPid.Pid.Reset();
+	_positionPid.Reset();
+	_positionSpeedPid.Reset();
+	_speedPid.Reset();
 	_controlInfo.RecoveryElapsedSeconds = 0.0f;
 	_controlInfo.ShootElapsedSeconds = 0.0f;
 	_info.State = nextState;
@@ -236,12 +239,13 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 	}
 	else
 	{
-		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtSeconds);
+		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtSeconds, _positionPid);
 	}
 
 	const bool speedControl = _info.State == FeedState::Init || _info.State == FeedState::RepeatShoot;
-	auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
-	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtSeconds);
+	const auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
+	auto& speedPid = speedControl ? _speedPid : _positionSpeedPid;
+	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtSeconds, speedPid);
 }
 
 float Feed::SelectAbsolutePosition(float angle, PositionSelection selection) const
@@ -320,9 +324,9 @@ int Feed::DirectionSign() const { return _config.Direction == MotorDirection::Re
 
 void Feed::Reset()
 {
-	_config.PositionPid.Pid.Reset();
-	_config.PositionSpeedPid.Pid.Reset();
-	_config.SpeedPid.Pid.Reset();
+	_positionPid.Reset();
+	_positionSpeedPid.Reset();
+	_speedPid.Reset();
 	_controlInfo = {};
 	_info.State = FeedState::Sleep;
 	_output = 0.0f;

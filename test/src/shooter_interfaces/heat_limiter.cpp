@@ -38,7 +38,7 @@ ShooterConfig<2> Config(const ShootHeatLimitConfig& heat)
 	    .HandleStuckReloadTimeout = 100,
 	    .PositionTolerance = 0.1f
 	};
-	config.FeedConf.SpeedPid.Pid = robotpilots::algorithm::Pid<float>({.Kp = 1.0f});
+	config.FeedConf.SpeedPid.Kp = 1.0f;
 	return config;
 }
 
