@@ -20,11 +20,15 @@ namespace breeze::shooter
 {
 Fric::Fric(const FricConfig& config)
     : _config(config),
+      _speedPid(MakePid(config.Pid)),
       _info{},
       _output(0.0f)
 {
 	assert(_config.Direction != MotorDirection::None);
-	assert(_config.Pid.MaxOutput >= 0.0f);
+	assert(
+	    _config.Pid.InputDeadband >= 0.0f && _config.Pid.MaxOutput >= 0.0f && _config.Pid.MaxIntegral >= 0.0f &&
+	    _config.Pid.InputIntegralSeparation >= 0.0f
+	);
 }
 
 void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedback& feedback, float dtSeconds)
@@ -39,7 +43,7 @@ void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedb
 
 	if (command.Mode != _info.Mode)
 	{
-		_config.Pid.Pid.Reset();
+		_speedPid.Reset();
 	}
 	_info.Mode = command.Mode;
 
@@ -49,7 +53,7 @@ void Fric::Update(ShootState shootState, const FricCmd& command, const FricFeedb
 
 void Fric::Reset()
 {
-	_config.Pid.Pid.Reset();
+	_speedPid.Reset();
 	_info.Mode = FricState::Sleep;
 	_info.Ready = false;
 	_output = 0.0f;
@@ -88,7 +92,7 @@ void Fric::UpdateOutput(const FricCmd& command, float dtSeconds)
 		return;
 	}
 
-	_output = UpdatePid(_config.Pid, target - _info.Speed, dtSeconds);
+	_output = UpdatePid(_config.Pid, target - _info.Speed, dtSeconds, _speedPid);
 }
 
 float Fric::PolarityCheck() const
