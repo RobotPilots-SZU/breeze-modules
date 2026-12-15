@@ -7,11 +7,13 @@ zephyr_library_sources(
     src/fric.cpp
 )
 
+zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_SHOOTER_SHELL src/shell.cpp)
+
 target_include_directories(breeze_shooter
     PUBLIC "inc"
     PRIVATE "src"
 )
-target_link_libraries(breeze_shooter PUBLIC
+target_link_libraries(breeze_shooter PRIVATE
     ramenx
     breeze::module::models
     robotpilots::algorithm
