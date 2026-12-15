@@ -14,16 +14,14 @@
 #include "breeze/models/device.hpp"
 #include "breeze/models/unit.hpp"
 #include "config.hpp"
-#include "ramen.hpp"
-#include "robotpilots/algorithm/pid.hpp"
-#include <etl/array.h>
-#include <ramenx/logic.hpp>
-#include <zephyr/kernel.h>
+#include <cstddef>
+#include <ramen.hpp>
 
 namespace breeze::chassis::omni
 {
 #pragma region config
 
+// TODO 后续改成枚举
 /**
  * @brief 底盘电机配置
  *
@@ -55,6 +53,12 @@ public:
 	 * @param motorConfig 底盘电机配置
 	 */
 	Module(const Config& chassisConfig, const MotorConfig& motorConfig);
+
+	~Module();
+	Module(const Module&) = delete;
+	Module& operator=(const Module&) = delete;
+	Module(Module&&) = delete;
+	Module& operator=(Module&&) = delete;
 
 	/**
 	 * @brief 重置底盘内部状态
@@ -107,66 +111,10 @@ public:
 	ramen::Pusher<models::ChassisCmd> CurrentSpeed;
 
 private:
-	Config _chassisConfig;                                    // 底盘配置
-	MotorConfig _motorConfig;                                 // 底盘电机配置
-	std::int64_t _lastPidTime{-1};                            // 上一次 pid 调用时间，-1 表示尚未建立计时基准（ms）
-	models::ChassisCmd _target{};                             // 底盘目标值缓存
-	k_mutex _targetMutex{};                                   // 保护目标值缓存读写
-	models::Workstate _workState{models::Workstate::Offline}; // 工作状态缓存
-
-	struct Pid // 底盘电机pid控制器
-	{
-		robotpilots::algorithm::Pid<float> LeftFront;
-		robotpilots::algorithm::Pid<float> LeftBehind;
-		robotpilots::algorithm::Pid<float> RightFront;
-		robotpilots::algorithm::Pid<float> RightBehind;
-
-		void Reset()
-		{
-			LeftFront.Reset();
-			LeftBehind.Reset();
-			RightFront.Reset();
-			RightBehind.Reset();
-		}
-	} _pid;
-
-	struct WheelSpeed // 底盘轮子速度（以推动底盘前进为正）
-	{
-		models::Meter<float> LeftFront;
-		models::Meter<float> LeftBehind;
-		models::Meter<float> RightFront;
-		models::Meter<float> RightBehind;
-	};
-	struct MotorRpmError // 底盘电机转速误差（rpm）
-	{
-		models::Rpm<float> LeftFront;
-		models::Rpm<float> LeftBehind;
-		models::Rpm<float> RightFront;
-		models::Rpm<float> RightBehind;
-	};
-
-	struct MotorReport // 底盘电机反馈
-	{
-		models::MotorReport LeftFront;   // 左前
-		models::MotorReport LeftBehind;  // 左后
-		models::MotorReport RightFront;  // 右前
-		models::MotorReport RightBehind; // 右后
-	};
-	struct MotorOutput // 底盘电机输出（N*m）
-	{
-		models::NewtonMeter<float> LeftFront;   // 左前
-		models::NewtonMeter<float> LeftBehind;  // 左后
-		models::NewtonMeter<float> RightFront;  // 右前
-		models::NewtonMeter<float> RightBehind; // 右后
-	};
-
-	MotorOutput PidUpdate(const MotorRpmError& error); // 底盘pid解算
-
-	WheelSpeed OmniSolve(const breeze::models::ChassisCmd& target) const; // 全向轮解算
-
-	models::ChassisCmd CurrentSpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
-
-	void OutputUpdate(const models::ChassisCmd& target, const models::Workstate& workState); // 底盘电机输出更新
+	static constexpr int IMPL_SIZE = 384;
+	alignas(std::max_align_t) std::byte _storage[IMPL_SIZE];
+	struct Impl;
+	Impl& _impl;
 };
 
 #pragma endregion

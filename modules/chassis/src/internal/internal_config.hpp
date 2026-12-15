@@ -10,7 +10,7 @@
  */
 #pragma once
 
-#include "config.hpp"
+#include "breeze/chassis/config.hpp"
 #include <robotpilots/algorithm/pid.hpp>
 
 namespace breeze::chassis
