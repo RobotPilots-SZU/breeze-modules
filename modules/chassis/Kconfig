@@ -1,18 +1,27 @@
-# Copyright (c) 2025 RobotPilots-SZU
+# Copyright (c) 2026 RobotPilots-SZU
 # SPDX-License-Identifier: Apache-2.0
 
-config BREEZE_MODULE_CHASSIS
-	bool "Chassis module"
-	depends on MIDDLEWARE_PROTOCOL
-	depends on MIDDLEWARE_OSAL
-	help
-	  Chassis control module. Consumes chassis command topics, drives the
-	  chassis motors, and publishes chassis state.
+menuconfig BREEZE_MODULE_CHASSIS
+	bool "Chassis modules"
+	depends on STD_CPP20
+	depends on ALGO
+	depends on BLDCM
 
 if BREEZE_MODULE_CHASSIS
 
-module = BREEZE_MODULE_CHASSIS
-module-str = breeze chassis
-source "subsys/logging/Kconfig.template.log_config"
+choice BREEZE_MODULE_CHASSIS_TYPE
+	prompt "Chassis type"
+	default BREEZE_MODULE_CHASSIS_UNSELECTED	# 默认未选择
+
+config BREEZE_MODULE_CHASSIS_UNSELECTED
+	bool "Not selected (must choose a chassis)"
+
+config BREEZE_MODULE_CHASSIS_MECANUM
+	bool "Mecanum chassis"
+
+config BREEZE_MODULE_CHASSIS_OMNI
+	bool "Omni chassis"
+
+endchoice
 
 endif # BREEZE_MODULE_CHASSIS

@@ -126,7 +126,7 @@ struct Meter
 };
 
 /**
- * @brief 2D史亮
+ * @brief 2D矢量
  *
  */
 template <typename T>
@@ -137,7 +137,7 @@ struct Vec2
 };
 
 /**
- * @brief 3D史亮
+ * @brief 3D矢量
  *
  */
 template <typename T>
