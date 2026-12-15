@@ -78,7 +78,7 @@ public:
 	 *       复位后位置环保持并建立弹位基准; 连发结束后对齐拨弹方向的前方第一个弹位.
 	 *       绝对模式不机械复位, 唤醒对齐最近弹位; 单发及清堵按表选择前后弹位, 支持跨圈.
 	 *       单发到位或 ShootTimeOut 后结束; 超时保持当前位置.
-	 *       仅 Running 接收单发边沿, 其它状态不缓存单发指令.
+	 *       仅 Running 且位置到位时接收单发边沿, 其它情况不缓存单发指令.
 	 */
 	void Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**

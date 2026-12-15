@@ -296,4 +296,67 @@ ZTEST(shooter_heat, test_heat_limit_recovers_continuous_firing)
 	zassert_equal(f.shooter.GetFeedOutput(), 180.0f);
 }
 
+ZTEST(shooter_heat, test_single_during_alignment_is_discarded)
+{
+	constexpr float forwardPositions[]{0.0f, 120.0f, 240.0f};
+	constexpr float reversePositions[]{0.0f, 240.0f, 120.0f};
+	for (const auto direction : {MotorDirection::Forward, MotorDirection::Reverse})
+	{
+		for (const bool relative : {false, true})
+		{
+			auto config = Config(heatConfig);
+			config.FeedConf.Direction = direction;
+			config.FeedConf.PositionPid.Kp = 1.0f;
+			config.FeedConf.PositionSpeedPid.Kp = 1.0f;
+			if (relative)
+			{
+				config.FeedConf.Position = RelativeFeedPosition{
+				    .Step = 120.0f, .Reset = {.ResetSpeed = -10.0f, .ResetTimeOut = 1}
+				};
+			}
+			else
+			{
+				config.FeedConf.Position = AbsoluteFeedPosition{
+				    direction == MotorDirection::Forward ? forwardPositions : reversePositions
+				};
+			}
+			Shooter<2> shooter(config);
+			ShooterInput<2> input{
+			    .Command = Intent::Idle,
+			    .HeatLimit = {200},
+			    .AllowShootCount = {1},
+			    .FricTargetSpeeds = {100.0f, 100.0f},
+			    .FeedTargetSpeed = 360.0f,
+			    .FricFeedbacks = {{{.Speed = 100.0f}, {.Speed = 100.0f}}},
+			};
+			auto update = [&]() { shooter.Update(input, 0.001f); };
+			update();
+			update();
+			zassert_equal(shooter.GetState(), ShootState::Running);
+			const float sign = direction == MotorDirection::Forward ? 1.0f : -1.0f;
+			input.Feed.Angle = direction == MotorDirection::Forward ? 10.0f : 350.0f;
+			input.Command = Intent::Continuosly;
+			update();
+			input.Command = Intent::Idle;
+			update();
+			zassert_equal(shooter.GetFeedOutput(), sign * 110.0f);
+			input.Command = Intent::Once;
+			update();
+			zassert_equal(shooter.GetFeedStatus().State, FeedState::Running);
+			zassert_equal(shooter.GetFeedOutput(), sign * 110.0f);
+			input.Feed.Angle = direction == MotorDirection::Forward ? 120.0f : 240.0f;
+			update();
+			update();
+			zassert_equal(shooter.GetFeedStatus().State, FeedState::Running);
+			zassert_equal(shooter.GetFeedOutput(), 0.0f);
+			input.Command = Intent::Idle;
+			update();
+			input.Command = Intent::Once;
+			update();
+			zassert_equal(shooter.GetFeedStatus().State, FeedState::SingleShoot);
+			zassert_equal(shooter.GetFeedOutput(), sign * 120.0f);
+		}
+	}
+}
+
 ZTEST_SUITE(shooter_heat, nullptr, nullptr, nullptr, nullptr, nullptr);

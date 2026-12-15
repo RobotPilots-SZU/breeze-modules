@@ -3,6 +3,7 @@ CompileFlags:
   Remove:
     - -mfp16-format=ieee
     - -fno-reorder-functions
+    - -fno-freestanding
 
 Diagnostics:
   Suppress:
