@@ -57,6 +57,11 @@ struct PidParam
 	 *
 	 */
 	float InputDeadband;
+	/**
+	 * @brief 最近一次送入 PID 的误差
+	 *
+	 */
+	float Error = 0.0F;
 };
 struct MotorParam
 {
@@ -182,7 +187,7 @@ public:
 		 */
 		HoleParm BodyPitchZero;
 	};
-	Yaw2Pitch2PidModule(Param param);
+	Yaw2Pitch2PidModule(Param& param);
 	~Yaw2Pitch2PidModule();
 
 	/** @brief 初始化控制周期计时 */

@@ -11,9 +11,8 @@ namespace
 using namespace breeze::gimbal;
 using namespace robotpilots::algorithm;
 constexpr float PERIOD = 360.0F;
-// 命令缓存锁等待上限(ms): InMachTarget 约 14ms 更新一次, InTick 约 2ms 一次
-constexpr std::int32_t CMD_LOCK_TIMEOUT_MS = 14;
-constexpr std::int32_t TICK_LOCK_TIMEOUT_MS = 1;
+// 命令缓存锁等待上限(ms)，临界区只有一次结构体拷贝，1ms 足够
+constexpr std::int32_t CMD_LOCK_TIMEOUT_MS = 1;
 
 constexpr Pid<float>::Config MkPidConf(PidParam param)
 {
@@ -31,7 +30,7 @@ constexpr float Limit(float value, float bound) { return bound > 0.0F ? etl::cla
 class MotorController
 {
 public:
-	MotorController(const MotorParam& param)
+	MotorController(MotorParam& param)
 	    : _angleController(MkPidConf(param.Angle)),
 	      _speedController(MkPidConf(param.Speed)),
 	      _param(param)
@@ -40,9 +39,13 @@ public:
 	float Update(float targetAngle, float currentAngle, float currentSpeed, float delta)
 	{
 		assert(delta > 0.0F);
+		_angleController.SetConfig(MkPidConf(_param.Angle));
+		_speedController.SetConfig(MkPidConf(_param.Speed));
 		auto angleError = Deadband(WrapError(targetAngle - currentAngle, PERIOD), _param.Angle.InputDeadband);
+		_param.Angle.Error = angleError;
 		const auto targetSpeed = Limit(_angleController.Update(angleError, delta), _param.Angle.MaxOutput);
 		const auto speedError = Deadband(targetSpeed - currentSpeed, _param.Speed.InputDeadband);
+		_param.Speed.Error = speedError;
 		return Limit(_speedController.Update(speedError, delta), _param.Speed.MaxOutput);
 	}
 
@@ -51,16 +54,15 @@ public:
 		_angleController.Reset();
 		_speedController.Reset();
 	}
-
 private:
 	Pid<float> _angleController;
 	Pid<float> _speedController;
-	const MotorParam& _param;
+	MotorParam& _param;
 };
 
 struct ModedMotorControllers
 {
-	ModedMotorControllers(const ModedMotorParam& param)
+	ModedMotorControllers(ModedMotorParam& param)
 	    : Gyro(param.Gyro),
 	      Mechanical(param.Mechanical),
 	      Hole(param.Hole)
@@ -84,7 +86,7 @@ namespace breeze::gimbal
 struct Yaw2Pitch2PidModule::Impl
 {
 	Yaw2Pitch2PidModule& Self;
-	Param Parameters;
+	Param& Parameters;
 	ModedMotorControllers HeadYawControllers;
 	ModedMotorControllers BodyYawControllers;
 	ModedMotorControllers HeadPitchControllers;
@@ -98,15 +100,15 @@ struct Yaw2Pitch2PidModule::Impl
 	models::GimbalControlMode ModeCache = models::GimbalControlMode::Sleep; // 上一周期已应用的模式
 	std::int64_t LastTime = 0;
 
-	Impl(Yaw2Pitch2PidModule& self, const Param& param)
+	Impl(Yaw2Pitch2PidModule& self, Param& param)
 	    : Self(self),
 	      Parameters(param),
-	      HeadYawControllers(Parameters.HeadYaw),
-	      BodyYawControllers(Parameters.BodyYaw),
-	      HeadPitchControllers(Parameters.HeadPitch),
-	      BodyPitchControllers(Parameters.BodyPitch),
-	      YawZero(Parameters.YawZero),
-	      BodyPitchZero(Parameters.BodyPitchZero)
+	      HeadYawControllers(param.HeadYaw),
+	      BodyYawControllers(param.BodyYaw),
+	      HeadPitchControllers(param.HeadPitch),
+	      BodyPitchControllers(param.BodyPitch),
+	      YawZero(param.YawZero),
+	      BodyPitchZero(param.BodyPitchZero)
 	{
 		k_mutex_init(&CmdMutex);
 	}
@@ -128,6 +130,7 @@ struct Yaw2Pitch2PidModule::Impl
 		const models::ImuAngularReport& headImu,
 		const models::ImuAngularReport& bodyImu,
 		const models::MotorReport& headYawFeedback,
+		const models::MotorReport& bodyYawFeedback,
 		const models::MotorReport& bodyPitchFeedback
 	)
 	{
@@ -142,7 +145,7 @@ struct Yaw2Pitch2PidModule::Impl
 		const auto headpitch =HeadPitchControllers.Gyro.Update(
 			target.Pitch.Value, headImu.Pitch.Value, headImu.PitchRate.Value, delta);
 
-		const auto bodypitch = BodyPitchControllers.Gyro.Update(
+		const auto bodypitch = BodyPitchControllers.Mechanical.Update(
 		    BodyPitchZero.UpPitch.Value, bodyPitchFeedback.Angle.Value, bodyPitchFeedback.Speed.Value * 6.0F, delta);
 
 		Self.OutHeadYawMotor({.Torque = {headyaw}});
@@ -191,20 +194,21 @@ struct Yaw2Pitch2PidModule::Impl
 		CheckMode(models::GimbalControlMode::Hole);
 		const auto delta = static_cast<float>(k_uptime_delta(&LastTime)) / 1000.0F;
 		const auto headyaw = HeadYawControllers.Hole.Update(
-		    target.Yaw.Value, headImu.Yaw.Value, headImu.YawRate.Value, delta);
-
-		const auto bodyyaw = BodyYawControllers.Hole.Update(
 		    YawZero.HeadZero.Value, headYawFeedback.Angle.Value, headYawFeedback.Speed.Value * 6.0F, delta);
 
-		const auto headpitch = HeadPitchControllers.Hole.Update(
-		    target.Pitch.Value, headPitchFeedback.Angle.Value, headPitchFeedback.Speed.Value * 6.0F, delta);
+		const auto bodyyaw =BodyYawControllers.Hole.Update(
+			target.Yaw.Value, headImu.Yaw.Value, headImu.YawRate.Value, delta);
 
-		const auto bodypitch = BodyPitchControllers.Hole.Update(
+		const auto headpitch = HeadPitchControllers.Hole.Update(
+		    bodyImu.Roll.Value, headImu.Pitch.Value, headImu.PitchRate.Value, delta);
+
+		const auto bodypitch = BodyPitchControllers.Mechanical.Update(
 		    BodyPitchZero.DownPitch.Value, bodyPitchFeedback.Angle.Value, bodyPitchFeedback.Speed.Value * 6.0F, delta);
-		Self.OutHeadYawMotor({.Torque = {headyaw}});
-		Self.OutBodyYawMotor({.Torque = {bodyyaw}});
-		Self.OutHeadPitchMotor({.Torque = {headpitch}});
-		Self.OutBodyPitchMotor({.Torque = {bodypitch}});
+
+		Self.OutHeadYawMotor({models::NewtonMeter<float>{headyaw}});
+		Self.OutBodyYawMotor({models::NewtonMeter<float>{bodyyaw}});
+		Self.OutHeadPitchMotor({models::NewtonMeter<float>{headpitch}});
+		Self.OutBodyPitchMotor({models::NewtonMeter<float>{bodypitch}});
 	}
 	void Start() { LastTime = k_uptime_get(); }
 	void Reset()
@@ -218,7 +222,7 @@ struct Yaw2Pitch2PidModule::Impl
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
-Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
+Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param& param)
     : InMachTarget([this](const models::GimbalCmd& cmd) {
 	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(CMD_LOCK_TIMEOUT_MS)) != 0)
 	      {
@@ -228,7 +232,7 @@ Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
 	      k_mutex_unlock(&_impl.CmdMutex);
       }),
       InTick([this]() {
-	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(TICK_LOCK_TIMEOUT_MS)) != 0)
+	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(CMD_LOCK_TIMEOUT_MS)) != 0)
 	      {
 		      return;
 	      }
@@ -239,7 +243,9 @@ Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
 	      switch (cmd.Mode)
 	      {
 	      case models::GimbalControlMode::Gyro:
-		      _impl.UpdateGyro(target, *InHeadImu, *InBodyImu, *InHeadYawMotor, *InBodyPitchMotor);
+		      _impl.UpdateGyro(
+		          target, *InHeadImu, *InBodyImu, *InHeadYawMotor, *InBodyYawMotor, *InBodyPitchMotor
+		      );
 		      break;
 	      case models::GimbalControlMode::Mechanical:
 		      _impl.UpdateMechanical(
