@@ -119,7 +119,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		{
 			nextState = FeedState::Stuck;
 		}
-		else if (singleRequested)
+		else if (singleRequested && IsPositionReached(feedback.Angle))
 		{
 			_controlInfo.TargetPosition = StepPosition(_controlInfo.TargetPosition, PositionSelection::Next);
 			nextState = FeedState::SingleShoot;
