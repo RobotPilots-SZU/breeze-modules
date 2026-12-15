@@ -1,0 +1,67 @@
+# Copyright (c) 2026 RobotPilots-SZU
+# SPDX-License-Identifier: Apache-2.0
+
+config BREEZE_MODULE_GIMBAL
+	bool "Gimbal module"
+	depends on CPP
+	depends on ALGO
+	help
+	  Gimbal Control Module. Provides Height-Axis, Yaw-Axis, Pitch-Axis Control.
+
+if BREEZE_MODULE_GIMBAL
+
+menuconfig BREEZE_MODULE_GIMBAL_DEBUG
+	bool "Gimbal debugging"
+	help
+	  Allow the application to attach a debug object to a camera gimbal.
+
+if BREEZE_MODULE_GIMBAL_DEBUG
+
+config BREEZE_MODULE_GIMBAL_SHELL
+	bool "Gimbal shell commands"
+	depends on SHELL && CBPRINTF_COMPLETE
+	select CBPRINTF_FP_SUPPORT
+
+config BREEZE_MODULE_GIMBAL_TUNING
+	bool "Runtime PID tuning"
+	depends on BREEZE_MODULE_GIMBAL_SHELL
+	select REQUIRES_FULL_LIBC
+
+config BREEZE_MODULE_GIMBAL_TEST_INPUT
+	bool "Camera gimbal test inputs"
+	depends on BREEZE_MODULE_GIMBAL_SHELL
+	select REQUIRES_FULL_LIBC
+
+config BREEZE_MODULE_GIMBAL_VOFA
+	bool "Gimbal VOFA+ over RTT"
+	depends on USE_SEGGER_RTT && SEGGER_RTT_MAX_NUM_UP_BUFFERS > 1
+	select SEGGER_RTT_CUSTOM_LOCKING
+	help
+	  Stream fixed-format JustFloat frames over a dedicated RTT up-buffer.
+	  Output can be enabled by the application or through the gimbal shell.
+
+if BREEZE_MODULE_GIMBAL_VOFA
+
+config BREEZE_MODULE_GIMBAL_VOFA_CHANNEL
+	int "VOFA+ RTT up-channel index"
+	range 1 15
+	default 1
+	help
+	  The channel must be below SEGGER_RTT_MAX_NUM_UP_BUFFERS and free
+	  of other users. Channel 0 is reserved for the RTT terminal.
+
+config BREEZE_MODULE_GIMBAL_VOFA_BUFFER_SIZE
+	int "VOFA+ RTT up-buffer size"
+	range 128 65536
+	default 4096
+
+config BREEZE_MODULE_GIMBAL_VOFA_DECIMATION
+	int "VOFA+ output every N control updates"
+	range 1 1000
+	default 1
+
+endif # BREEZE_MODULE_GIMBAL_VOFA
+
+endif # BREEZE_MODULE_GIMBAL_DEBUG
+
+endif # BREEZE_MODULE_GIMBAL
