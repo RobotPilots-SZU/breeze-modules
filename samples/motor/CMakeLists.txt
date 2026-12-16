@@ -8,10 +8,11 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(breeze-module-motor-sample)
 
-target_sources(app
-	PRIVATE
-		./main.cpp
-)
+if(CONFIG_BREEZE_MODULE_MOTORS_DEBUG)
+	target_sources(app PRIVATE debug.cpp)
+else()
+	target_sources(app PRIVATE main.cpp)
+endif()
 
 target_link_libraries(app
 	PRIVATE

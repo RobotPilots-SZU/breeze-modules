@@ -2,6 +2,9 @@
 
 #include "breeze/models/unit.hpp"
 #include "motor_output.hpp"
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+#include "debug/debug.hpp"
+#endif
 
 #include <algorithm>
 #include <cassert>
@@ -33,11 +36,8 @@ struct Module::Impl
 	const detail::ControlPlan Plan;
 	// NOLINTEND(readability-identifier-naming)
 
-	/**
-	 * @brief 控制目标指令. 借助驱动的保持性质
-	 * 
-	 */
-	models::MotorControl Target= models::NewtonMeter<float>{ 0 };
+	// 仅保留需要软件环持续计算的指令，直接输出由驱动保持。
+	models::MotorControl Target = models::NewtonMeter<float>{0};
 
 	models::MotorReport Report{};
 	bool Online = false;
@@ -45,6 +45,9 @@ struct Module::Impl
 	detail::MotorOutput Output;
 	Pid SpeedPid, PositionPid;
 	std::optional<int64_t> LastTick;
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	std::optional<debug::Instance> Debug;
+#endif
 
 	Impl(const device* dev, const Config& config, std::uint32_t caps)
 	    : Dev(dev),
@@ -56,31 +59,60 @@ struct Module::Impl
 	      PositionPid(MakePid(config.PositionPid))
 	{}
 
-	void Reset()
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	void AttachDebug()
 	{
-		Target = models::NewtonMeter<float>{ 0 };
-		SpeedPid.Reset();
-		PositionPid.Reset();
-		LastTick.reset();
-	}
-
-	void CheckWrite(int rc)
-	{
-		if (rc == 0)
+		const char* name = Settings.DebugName;
+		if (!name || !*name)
 		{
 			return;
 		}
-		LOG_ERR("%s: control failed (%d)", Dev->name, rc);
-		Reset();
+		Debug.emplace(
+		    Settings, Plan, [this](const models::MotorControl& command) { return OnControl(command); },
+		    [this](debug::PidLoop loop, const PidConfig& pid) {
+			    auto& controller = loop == debug::PidLoop::Speed ? SpeedPid : PositionPid;
+			    controller = MakePid(pid);
+		    }
+		);
+		if (debug::Register(name, *Debug) != 0)
+		{
+			LOG_ERR("%s: duplicate motor debug name '%s'", Dev->name, name);
+			Debug.reset();
+		}
+	}
+#endif
+
+	void Reset()
+	{
+		Target = models::NewtonMeter<float>{0};
+		SpeedPid.Reset();
+		PositionPid.Reset();
+		LastTick.reset();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
+		if (Debug)
+		{
+			Debug->Sample = {};
+		}
+#endif
 	}
 
-	void OnControl(const models::MotorControl& command)
+	int CheckWrite(int rc)
+	{
+		if (rc != 0)
+		{
+			LOG_ERR("%s: control failed (%d)", Dev->name, rc);
+			Reset();
+		}
+		return rc;
+	}
+
+	int OnControl(const models::MotorControl& command)
 	{
 		const bool supported = Plan.Supports(command);
 		__ASSERT(supported, "Motor target unsupported by this instance");
 		if (!supported)
 		{
-			return;
+			return -ENOTSUP;
 		}
 		if (Plan.NeedsSoftwareTick(command))
 		{
@@ -90,21 +122,18 @@ struct Module::Impl
 				LastTick = k_uptime_ticks();
 			}
 			Target = command;
-			return;
+			return 0;
 		}
 		Target = models::NewtonMeter<float>{0};
 		if (const auto* torque = command.Torque())
 		{
-			CheckWrite(Output.Torque(Plan.Torque, torque->Value));
+			return CheckWrite(Output.Torque(Plan.Torque, torque->Value));
 		}
-		else if (const auto* speed = command.Speed())
+		if (const auto* speed = command.Speed())
 		{
-			CheckWrite(Output.Speed(Plan.Speed, speed->Value, Settings));
+			return CheckWrite(Output.Speed(Plan.Speed, speed->Value, Settings));
 		}
-		else
-		{
-			CheckWrite(Output.Position(Plan.Position, command.Angle()->Value, Settings, *Limits));
-		}
+		return CheckWrite(Output.Position(Plan.Position, command.Angle()->Value, Settings, *Limits));
 	}
 
 	void RefreshFeedback()
@@ -164,10 +193,23 @@ struct Module::Impl
 		                Limits->speed_min / detail::DEG_PER_SEC_PER_RPM, Limits->speed_max / detail::DEG_PER_SEC_PER_RPM
 		            )
 			      : Target.Speed()->Value;
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
+		if (Debug && Debug->State.VofaEnabled && angle)
+		{
+			Debug->Sample.PositionPidOutput = models::Rpm<float>{rpm};
+		}
+#endif
 		if (speedLoop)
 		{
-			const float nm = SpeedPid.Update(rpm - Report.Speed.Value, dt);
-			CheckWrite(Output.Torque(Plan.Torque, std::clamp(nm, Limits->torque_min, Limits->torque_max)));
+			const float nm =
+			    std::clamp(SpeedPid.Update(rpm - Report.Speed.Value, dt), Limits->torque_min, Limits->torque_max);
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
+			if (Debug && Debug->State.VofaEnabled)
+			{
+				Debug->Sample.SpeedPidOutput = models::NewtonMeter<float>{nm};
+			}
+#endif
+			CheckWrite(Output.Torque(Plan.Torque, nm));
 		}
 		else
 		{
@@ -177,26 +219,82 @@ struct Module::Impl
 
 	void OnTick()
 	{
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+		debug::Guard guard(Debug);
+#endif
 		RefreshFeedback();
-		if (Plan.NeedsSoftwareTick(Target)) StepSoftwareControl();
+		if (Plan.NeedsSoftwareTick(Target))
+		{
+			StepSoftwareControl();
+		}
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
+		if (Debug && Debug->State.VofaEnabled)
+		{
+			Debug->Capture(Report, Online, Valid);
+		}
+#endif
 	}
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 Module::Module(const device* dev, const Config& config)
-    : InControl([this](const models::MotorControl& command) { P()->OnControl(command); }),
+    : InControl([this](const models::MotorControl& command) {
+	      auto* impl = P();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	      if (impl->Debug)
+	      {
+		      debug::Guard guard(impl->Debug->Mutex);
+		      impl->Debug->Dispatch(command, debug::ControlSource::Application);
+		      return;
+	      }
+#endif
+	      impl->OnControl(command);
+      }),
       InTick([this] { P()->OnTick(); }),
-      OutReport([this](auto& out) { out = P()->Report; }),
-      OutOnline([this](bool& out) { out = P()->Online; })
+      OutReport([this](auto& out) {
+	      auto* impl = P();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	      debug::Guard guard(impl->Debug);
+#endif
+	      out = impl->Report;
+      }),
+      OutOnline([this](bool& out) {
+	      auto* impl = P();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	      debug::Guard guard(impl->Debug);
+#endif
+	      out = impl->Online;
+      })
 {
 	static_assert(sizeof(Impl) <= IMPL_SIZE);
 	static_assert(alignof(Impl) <= alignof(std::max_align_t));
 	__ASSERT(dev != nullptr && device_is_ready(dev), "Motor device is not ready");
 	::new (_storage) Impl(dev, config, motor_get_capabilities(dev));
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	P()->AttachDebug();
+#endif
 }
-void Module::Reset() { P()->Reset(); }
 
-Module::~Module() { P()->~Impl(); }
+void Module::Reset()
+{
+	auto* impl = P();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	debug::Guard guard(impl->Debug);
+#endif
+	impl->Reset();
+}
+
+Module::~Module()
+{
+	auto* impl = P();
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_DEBUG
+	if (impl->Debug)
+	{
+		debug::Unregister(*impl->Debug);
+	}
+#endif
+	impl->~Impl();
+}
 
 Module::Impl* Module::P() { return std::launder(reinterpret_cast<Impl*>(_storage)); }
 
