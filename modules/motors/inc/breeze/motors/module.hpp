@@ -34,6 +34,7 @@ public:
 		std::optional<PidConfig> PositionPid; ///< 位置误差（degree）→ 速度目标（rpm）
 		std::optional<float> MitSpeedKd;      ///< N·m/(degree/s)，启用 MIT 速度阻尼
 		std::optional<MitPositionGains> MitPosition; ///< 启用 MIT 位置阻抗
+		const char* DebugName = nullptr; ///< 唯一调试名，字符串须在实例存续期间有效。留空则不接入调试。
 	};
 
 	/**
