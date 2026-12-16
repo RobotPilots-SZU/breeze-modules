@@ -39,8 +39,6 @@ public:
 	float Update(float targetAngle, float currentAngle, float currentSpeed, float delta)
 	{
 		assert(delta > 0.0F);
-		_angleController.SetConfig(MkPidConf(_param.Angle));
-		_speedController.SetConfig(MkPidConf(_param.Speed));
 		auto angleError = Deadband(WrapError(targetAngle - currentAngle, PERIOD), _param.Angle.InputDeadband);
 		_param.Angle.Error = angleError;
 		const auto targetSpeed = Limit(_angleController.Update(angleError, delta), _param.Angle.MaxOutput);
@@ -86,7 +84,7 @@ namespace breeze::gimbal
 struct Yaw2Pitch2PidModule::Impl
 {
 	Yaw2Pitch2PidModule& Self;
-	Param& Parameters;
+	Param Parameters;
 	ModedMotorControllers HeadYawControllers;
 	ModedMotorControllers BodyYawControllers;
 	ModedMotorControllers HeadPitchControllers;
@@ -100,15 +98,15 @@ struct Yaw2Pitch2PidModule::Impl
 	models::GimbalControlMode ModeCache = models::GimbalControlMode::Sleep; // 上一周期已应用的模式
 	std::int64_t LastTime = 0;
 
-	Impl(Yaw2Pitch2PidModule& self, Param& param)
+	Impl(Yaw2Pitch2PidModule& self, const Param& param)
 	    : Self(self),
 	      Parameters(param),
-	      HeadYawControllers(param.HeadYaw),
-	      BodyYawControllers(param.BodyYaw),
-	      HeadPitchControllers(param.HeadPitch),
-	      BodyPitchControllers(param.BodyPitch),
-	      YawZero(param.YawZero),
-	      BodyPitchZero(param.BodyPitchZero)
+	      HeadYawControllers(Parameters.HeadYaw),
+	      BodyYawControllers(Parameters.BodyYaw),
+	      HeadPitchControllers(Parameters.HeadPitch),
+	      BodyPitchControllers(Parameters.BodyPitch),
+	      YawZero(Parameters.YawZero),
+	      BodyPitchZero(Parameters.BodyPitchZero)
 	{
 		k_mutex_init(&CmdMutex);
 	}
@@ -222,7 +220,7 @@ struct Yaw2Pitch2PidModule::Impl
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
-Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param& param)
+Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
     : InMachTarget([this](const models::GimbalCmd& cmd) {
 	      if (k_mutex_lock(&_impl.CmdMutex, K_MSEC(CMD_LOCK_TIMEOUT_MS)) != 0)
 	      {

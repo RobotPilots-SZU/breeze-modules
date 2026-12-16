@@ -97,6 +97,7 @@ public:
 	 *
 	 */
 	ramen::Pushable<models::GimbalCmd> InMachTarget;
+
 	/**
 	 * @brief 周期性更新接口, 使用缓存的命令执行解算并推送电机输出
 	 *
@@ -187,7 +188,7 @@ public:
 		 */
 		HoleParm BodyPitchZero;
 	};
-	Yaw2Pitch2PidModule(Param& param);
+	Yaw2Pitch2PidModule(Param param);
 	~Yaw2Pitch2PidModule();
 
 	/** @brief 初始化控制周期计时 */
