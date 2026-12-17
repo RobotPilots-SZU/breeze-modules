@@ -56,36 +56,6 @@ struct ImuBodyReport
 
 #pragma endregion
 
-#pragma region Encoder
-/**
- * @brief 编码器(电机)值. 编码区间为 [0,Bound]
- */
-struct EncoderReport
-{
-	/**
-	 * @brief 当前编码值
-	 *
-	 */
-	std::uint16_t Encode;
-	bool operator==(const EncoderReport&) const = default;
-};
-
-/**
- * @brief 编码器参数
- *
- */
-struct EncoderParam
-{
-	/**
-	 * @brief 编码区间. 表示编码区间为 [0, Bound]
-	 *
-	 */
-	std::uint16_t Bound;
-	bool operator==(const EncoderParam&) const = default;
-};
-
-#pragma endregion
-
 #pragma region Motor
 
 /**
@@ -99,11 +69,6 @@ struct MotorReport
 	 *
 	 */
 	MultiTurnDegree<float> Angle;
-	/**
-	 * @brief 角度值
-	 *
-	 */
-	Degree<float> Angle;
 	/**
 	 * @brief 转速
 	 *
