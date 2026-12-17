@@ -41,40 +41,6 @@
 			"MIMode": "gdb",
 		},
 		{
-			"name": "Zephyr OpenOCD Debug (Auto Flash)",
-			"cwd": "${workspaceFolder}",
-			"executable": "${workspaceFolder}/${input:buildTarget}/zephyr/zephyr.elf",
-			"request": "launch",
-			"type": "cortex-debug",
-			"servertype": "openocd",
-			"configFiles": [
-				"${input:openocdCfg}"
-			],
-			"runToEntryPoint": "main",
-			"rtos": "Zephyr",
-			"rttConfig": {
-				"enabled": true,
-				"address": "auto",
-				"polling_interval": 10,
-				"rtt_start_retry": 1000,
-				"details": {
-					"autoOpen": true,
-					"useMessageBox": false
-				},
-				"decoders": [
-					{
-						"label": "Zephyr RTT",
-						"port": 0,
-						"type": "console"
-					}
-				]
-			},
-			"liveWatch": {
-				"enabled": true,
-				"samplesPerSecond": 10
-			}
-		},
-		{
 			"name": "Zephyr OpenOCD Debug (Attach)",
 			"cwd": "${workspaceFolder}",
 			"executable": "${workspaceFolder}/${input:buildTarget}/zephyr/zephyr.elf",
@@ -88,7 +54,7 @@
 			"rttConfig": {
 				"enabled": true,
 				"address": "auto",
-				"polling_interval": 10,
+				"polling_interval": 1,
 				"rtt_start_retry": 1000,
 				"details": {
 					"autoOpen": true,
@@ -96,12 +62,22 @@
 				},
 				"decoders": [
 					{
-						"label": "Zephyr RTT",
+						"label": "Log",
 						"port": 0,
+						"type": "console"
+					},
+					{
+						"label": "Shell",
+						"port": 2,
 						"type": "console"
 					}
 				]
 			},
+			"postAttachCommands": [
+				"monitor rtt server start 9090 0",
+				"monitor rtt server start 9091 1",
+				"monitor rtt server start 9092 2"
+			],
 			"liveWatch": {
 				"enabled": true,
 				"samplesPerSecond": 10
