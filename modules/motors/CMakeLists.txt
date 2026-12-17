@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 zephyr_library_named(breeze_module_motors)
-zephyr_library_sources(src/module.cpp)
+zephyr_library_sources(src/module.cpp src/motor_core.cpp)
 zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_MOTORS_DEBUG
     src/debug/debug.cpp
     src/debug/shell.cpp

@@ -43,7 +43,7 @@ bool ParseFloat(const char* text, float& value)
 int CmdShow(const shell* sh, std::size_t, char** argv)
 {
 	Status status{};
-	const int rc = GetStatus(argv[1], status);
+	const int rc = Instance::GetStatus(argv[1], status);
 	if (rc != 0)
 	{
 		return Result(sh, rc);
@@ -115,7 +115,7 @@ int CmdSet(const shell* sh, std::size_t argc, char** argv)
 			return Result(sh, -EINVAL);
 		}
 	}
-	return Result(sh, SetPid(argv[1], loop == "speed" ? PidLoop::Speed : PidLoop::Position, update));
+	return Result(sh, Instance::SetPid(argv[1], loop == "speed" ? PidLoop::Speed : PidLoop::Position, update));
 }
 
 int CmdApp(const shell* sh, std::size_t, char** argv)
@@ -125,7 +125,7 @@ int CmdApp(const shell* sh, std::size_t, char** argv)
 	{
 		return Result(sh, -EINVAL);
 	}
-	return Result(sh, SetAppEnabled(argv[1], state == "on"));
+	return Result(sh, Instance::SetAppEnabled(argv[1], state == "on"));
 }
 
 int CmdControl(const shell* sh, std::size_t, char** argv)
@@ -138,15 +138,15 @@ int CmdControl(const shell* sh, std::size_t, char** argv)
 	}
 	if (mode == "speed")
 	{
-		return Result(sh, Control(argv[1], models::Rpm<float>{value}));
+		return Result(sh, Instance::Control(argv[1], models::Rpm<float>{value}));
 	}
 	if (mode == "position")
 	{
-		return Result(sh, Control(argv[1], models::MultiTurnDegree<float>{value}));
+		return Result(sh, Instance::Control(argv[1], models::MultiTurnDegree<float>{value}));
 	}
 	if (mode == "torque")
 	{
-		return Result(sh, Control(argv[1], models::NewtonMeter<float>{value}));
+		return Result(sh, Instance::Control(argv[1], models::NewtonMeter<float>{value}));
 	}
 	return Result(sh, -EINVAL);
 }
@@ -157,7 +157,7 @@ int CmdVofa(const shell* sh, std::size_t argc, char** argv)
 	const std::string_view action = argv[1];
 	if (action == "start" && argc == 3)
 	{
-		return Result(sh, StartVofa(argv[2]));
+		return Result(sh, Instance::StartVofa(argv[2]));
 	}
 	if (action == "stop" && argc == 2)
 	{

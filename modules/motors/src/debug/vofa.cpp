@@ -26,27 +26,37 @@ static_assert(RTT_CHANNEL != CONFIG_SHELL_BACKEND_RTT_BUFFER, "VOFA+ and Shell m
 static_assert(RTT_CHANNEL != CONFIG_LOG_BACKEND_RTT_BUFFER, "VOFA+ and logging must use different RTT channels");
 #endif
 
-// 流锁只串行化发送和切换。控制线程仅持有自己的实例锁，永远不等待 RTT。
+struct Telemetry
+{
+	std::int64_t TimestampMs;
+	ControlSource Source;
+	std::optional<models::MotorControl> Command;
+	detail::StepResult Step;
+	models::MotorReport Report;
+	bool Online;
+	std::uint32_t FeedbackValid;
+};
+
+// 流锁串行化切换和发送。快照锁只保护选中标识和数据副本。
 K_MUTEX_DEFINE(streamMutex);
 K_SEM_DEFINE(sampleReady, 0, 1);
-Instance* selected = nullptr;
+k_spinlock snapshotLock{};
+const Instance* selected = nullptr; // 仅比较地址，发送线程不解引用
 std::optional<Telemetry> pending;
 
-// 持有流锁时才切换。先停止旧实例的发布，再将快照写入权交给新实例。
-void Select(Instance* next)
+bool TakeTelemetry(Telemetry& sample)
 {
-	if (selected)
+	bool ready = false;
+	K_SPINLOCK(&snapshotLock)
 	{
-		Guard previous(selected->Mutex);
-		selected->State.VofaEnabled = false;
-		pending.reset();
+		if (pending)
+		{
+			sample = *pending;
+			pending.reset();
+			ready = true;
+		}
 	}
-	selected = next;
-	if (selected)
-	{
-		Guard current(selected->Mutex);
-		selected->State.VofaEnabled = true;
-	}
+	return ready;
 }
 
 std::array<float, 14> Encode(const Telemetry& sample)
@@ -80,21 +90,21 @@ std::array<float, 14> Encode(const Telemetry& sample)
 			targets |= MOTOR_REPORT_VALID_ANGLE;
 		}
 	}
-	if (sample.PositionPidOutput)
+	if (sample.Step.PositionOutput)
 	{
-		rpm = sample.PositionPidOutput->Value;
+		rpm = sample.Step.PositionOutput->Value;
 		targets |= MOTOR_REPORT_VALID_SPEED;
 	}
-	if (sample.SpeedPidOutput)
+	if (sample.Step.SpeedOutput)
 	{
-		nm = sample.SpeedPidOutput->Value;
+		nm = sample.Step.SpeedOutput->Value;
 		targets |= MOTOR_REPORT_VALID_TORQUE;
 	}
 
 	const auto valid = sample.FeedbackValid;
 	const auto& report = sample.Report;
 	return {
-	    sample.Timestamp.Value,
+	    static_cast<float>(sample.TimestampMs) / 1000.0F,
 	    mode,
 	    sample.Command ? static_cast<float>(sample.Source) : -1.0F,
 	    angle,
@@ -124,7 +134,7 @@ void SendThread(void*, void*, void*)
 	{
 		k_sem_take(&sampleReady, K_FOREVER);
 		{
-			Guard stream(streamMutex);
+			Guard stream(&streamMutex);
 			if (!TakeTelemetry(sample))
 			{
 				continue;
@@ -141,59 +151,85 @@ K_THREAD_DEFINE(motors_vofa, STACK_SIZE, SendThread, nullptr, nullptr, nullptr, 
 
 } // namespace
 
-void SelectVofa(Instance& instance)
+void SelectVofa(const Instance& instance)
 {
-	Guard stream(streamMutex);
-	Select(&instance);
+	Guard stream(&streamMutex);
+	K_SPINLOCK(&snapshotLock)
+	{
+		selected = &instance;
+		pending.reset();
+	}
+}
+
+bool IsVofaSelected(const Instance& instance)
+{
+	bool active = false;
+	K_SPINLOCK(&snapshotLock)
+	{
+		active = selected == &instance;
+	}
+	return active;
 }
 
 void StopVofa(const Instance* owner)
 {
-	Guard stream(streamMutex);
-	if (!owner || owner == selected)
+	Guard stream(&streamMutex);
+	K_SPINLOCK(&snapshotLock)
 	{
-		Select(nullptr);
+		if (!owner || owner == selected)
+		{
+			selected = nullptr;
+			pending.reset();
+		}
 	}
 }
 
-void Instance::Capture(const models::MotorReport& report, bool online, std::uint32_t valid)
+void Instance::RecordControl(const models::MotorControl& command, ControlSource source, int rc)
 {
-	Sample.Timestamp.Value = static_cast<float>(k_uptime_get()) / 1000.0F;
-	Sample.Report = report;
-	Sample.Online = online;
-	Sample.FeedbackValid = valid;
-	PublishTelemetry(*this, Sample);
-	// 中间目标只对这次计算有效。下一次 Tick 可能没有可用的反馈或时间增量。
-	Sample.PositionPidOutput.reset();
-	Sample.SpeedPidOutput.reset();
+	if (!_name)
+	{
+		return;
+	}
+	if (rc == 0)
+	{
+		_command = command;
+		_source = source;
+	}
+	else if (_motor.Plan().Supports(command))
+	{
+		// 驱动写入失败时核心已复位。被拒绝的模式不影响原目标。
+		ClearControl();
+	}
 }
 
-// 发布和取样均在当前观测实例的锁下完成。慢速发送时只保留最新快照。
-void PublishTelemetry(const Instance& instance, const Telemetry& sample)
+void Instance::Capture(const detail::StepResult& result)
 {
-	__ASSERT_NO_MSG(instance.State.VofaEnabled);
-	const bool notify = !pending;
-	pending = sample;
+	if (result.Reset)
+	{
+		ClearControl();
+	}
+	if (!_name || !IsVofaSelected(*this))
+	{
+		return;
+	}
+
+	const Telemetry sample{
+	    k_uptime_get(), _source, _command, result, _motor.Report(), _motor.Online(), _motor.Valid()
+	};
+	bool notify = false;
+	K_SPINLOCK(&snapshotLock)
+	{
+		// 生成快照期间可能已切换观测对象。
+		if (selected == this)
+		{
+			notify = !pending;
+			pending = sample;
+		}
+	}
 	if (notify)
 	{
 		k_sem_give(&sampleReady);
 	}
-}
-
-bool TakeTelemetry(Telemetry& out)
-{
-	if (!selected)
-	{
-		return false;
-	}
-	Guard active(selected->Mutex);
-	if (!pending)
-	{
-		return false;
-	}
-	out = *pending;
-	pending.reset();
-	return true;
 }
 
 } // namespace breeze::motors::debug

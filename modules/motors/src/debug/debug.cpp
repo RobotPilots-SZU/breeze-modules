@@ -2,22 +2,24 @@
 
 #include <cerrno>
 #include <cstring>
-#include <utility>
+#include <zephyr/logging/log.h>
+
+LOG_MODULE_DECLARE(breeze_motors);
 
 namespace breeze::motors::debug
 {
 namespace
 {
-
 K_MUTEX_DEFINE(registryMutex);
 Instance* first = nullptr;
+} // namespace
 
-// 调用方持有注册表锁。只有 Shell 和实例生命周期操作需要查表。
-Instance* Find(const char* name)
+// 调用方持有注册表锁。
+Instance* Instance::Find(const char* name)
 {
-	for (auto* current = first; current; current = current->Next)
+	for (auto* current = first; current; current = current->_next)
 	{
-		if (std::strcmp(current->Name, name) == 0)
+		if (std::strcmp(current->_name, name) == 0)
 		{
 			return current;
 		}
@@ -25,110 +27,84 @@ Instance* Find(const char* name)
 	return nullptr;
 }
 
+Instance::Instance(const char* name, detail::MotorCore& motor) : _motor(motor)
+{
+	if (!name || !*name)
+	{
+		return;
+	}
+	Guard registry(&registryMutex);
+	if (Find(name))
+	{
+		LOG_ERR("Duplicate motor debug name '%s'", name);
+		return;
+	}
+	k_mutex_init(&_mutex);
+	_name = name;
+	_next = first;
+	first = this;
+}
+
+Instance::~Instance()
+{
+	if (!_name)
+	{
+		return;
+	}
+	Guard registry(&registryMutex);
+	Guard active(&_mutex);
+	for (auto** link = &first; *link; link = &(*link)->_next)
+	{
+		if (*link == this)
+		{
+			*link = _next;
+			break;
+		}
+	}
+#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
+	StopVofa(this);
+#endif
+}
+
 template <typename Operation>
-int WithInstance(const char* name, Operation operation)
+int Instance::WithInstance(const char* name, Operation operation)
 {
 	Instance* instance;
+	std::optional<Guard> active;
 	{
-		Guard registry(registryMutex);
+		Guard registry(&registryMutex);
 		instance = Find(name);
 		if (!instance)
 		{
 			return -ENOENT;
 		}
-		// 先取得实例锁再释放注册表锁，保证调用期间实例不会析构。
-		k_mutex_lock(&instance->Mutex, K_FOREVER);
+		// 释放注册表锁前取得实例锁，析构也按相同顺序等待。
+		active.emplace(&instance->_mutex);
 	}
-	const int result = operation(*instance);
-	k_mutex_unlock(&instance->Mutex);
-	return result;
+	return operation(*instance);
 }
 
-} // namespace
-
-Instance::Instance(
-    const Module::Config& config, const detail::ControlPlan& plan, ControlHandler control, PidHandler setPid
-)
-    : ReplacePid(std::move(setPid)), _control(std::move(control))
+int Instance::GetStatus(const char* name, Status& out)
 {
-	k_mutex_init(&Mutex);
-	State.Plan = plan;
-	State.AppEnabled = true;
-	if (plan.Speed == detail::SpeedMethod::SoftwarePid)
-	{
-		State.SpeedPid = config.SpeedPid;
-	}
-	if (plan.Position == detail::PositionMethod::ViaSpeed)
-	{
-		State.PositionPid = config.PositionPid;
-	}
-}
-
-int Instance::Dispatch(const models::MotorControl& command, ControlSource source)
-{
-	if (source == ControlSource::Application && !State.AppEnabled)
-	{
-		return 0;
-	}
-	// Shell 可以请求当前电机不支持的模式，不能触发应用入口的断言。
-	if (source == ControlSource::Shell && !State.Plan.Supports(command))
-	{
-		return -ENOTSUP;
-	}
-	const int result = _control(command);
+	return WithInstance(name, [&](const Instance& instance) {
+		const auto& motor = instance._motor;
+		out.Plan = motor.Plan();
+		out.SpeedPid = motor.GetPid(PidLoop::Speed);
+		out.PositionPid = motor.GetPid(PidLoop::Position);
+		out.AppEnabled = instance.AppEnabled();
 #ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
-	if (result == 0)
-	{
-		Sample.Command = command;
-		Sample.Source = source;
-	}
+		out.VofaEnabled = IsVofaSelected(instance);
+#else
+		out.VofaEnabled = false;
 #endif
-	return result;
-}
-
-int Register(const char* name, Instance& instance)
-{
-	Guard registry(registryMutex);
-	if (Find(name))
-	{
-		return -EEXIST;
-	}
-	instance.Name = name;
-	instance.Next = first;
-	first = &instance;
-	return 0;
-}
-
-void Unregister(Instance& instance)
-{
-	Guard registry(registryMutex);
-#ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
-	StopVofa(&instance);
-#endif
-	// 等待已经离开注册表锁的 Shell 操作结束。
-	Guard active(instance.Mutex);
-	for (auto** link = &first; *link; link = &(*link)->Next)
-	{
-		if (*link == &instance)
-		{
-			*link = instance.Next;
-			break;
-		}
-	}
-}
-
-int GetStatus(const char* name, Status& out)
-{
-	return WithInstance(name, [&](Instance& instance) {
-		out = instance.State;
 		return 0;
 	});
 }
 
-int SetPid(const char* name, PidLoop loop, const PidUpdate& update)
+int Instance::SetPid(const char* name, PidLoop loop, const PidUpdate& update)
 {
 	return WithInstance(name, [&](Instance& instance) {
-		auto& pid = loop == PidLoop::Speed ? instance.State.SpeedPid : instance.State.PositionPid;
+		auto pid = instance._motor.GetPid(loop);
 		if (!pid)
 		{
 			return -ENOTSUP;
@@ -138,31 +114,39 @@ int SetPid(const char* name, PidLoop loop, const PidUpdate& update)
 		pid->Kd = update.Kd.value_or(pid->Kd);
 		pid->IntegralLimit = update.IntegralLimit.value_or(pid->IntegralLimit);
 		pid->IntegralSeparation = update.IntegralSeparation.value_or(pid->IntegralSeparation);
-		instance.ReplacePid(loop, *pid);
+		instance._motor.SetPid(loop, *pid);
 		return 0;
 	});
 }
 
-int SetAppEnabled(const char* name, bool enabled)
+int Instance::SetAppEnabled(const char* name, bool enabled)
 {
 	return WithInstance(name, [enabled](Instance& instance) {
-		instance.State.AppEnabled = enabled;
+		instance._appEnabled = enabled;
 		return 0;
 	});
 }
 
-int Control(const char* name, const models::MotorControl& command)
+int Instance::Control(const char* name, const models::MotorControl& command)
 {
 	return WithInstance(name, [&](Instance& instance) {
-		return instance.Dispatch(command, ControlSource::Shell);
+		// 在 Shell 边界拦截不支持的模式，避免触发应用入口的断言。
+		if (!instance._motor.Plan().Supports(command))
+		{
+			return -ENOTSUP;
+		}
+		const int rc = instance._motor.OnControl(command);
+		instance.RecordControl(command, ControlSource::Shell, rc);
+		return rc;
 	});
 }
 
 #ifdef CONFIG_BREEZE_MODULE_MOTORS_VOFA
-int StartVofa(const char* name)
+int Instance::StartVofa(const char* name)
 {
-	Guard registry(registryMutex);
-	auto* instance = Find(name);
+	// 注册表锁保证切换期间实例有效，选择数据源不需要读取控制状态。
+	Guard registry(&registryMutex);
+	const auto* instance = Find(name);
 	if (!instance)
 	{
 		return -ENOENT;
