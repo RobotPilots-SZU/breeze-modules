@@ -5,7 +5,10 @@
     "nixEnvSelector.flakeShell": "default",
     "clangd.arguments": [
         "--background-index",
-        "--completion-style=detailed",
+        "--completion-style=detailed"
     ],
-    "cmake.configureOnOpen": false
+    "cmake.configureOnOpen": false,
+    "nrf-connect.applications": [
+        "${workspaceFolder}/samples/motor"
+    ]
 }

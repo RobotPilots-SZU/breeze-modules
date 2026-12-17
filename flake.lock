@@ -10,11 +10,11 @@
         "zephyr-nix": "zephyr-nix"
       },
       "locked": {
-        "lastModified": 1793619054,
-        "narHash": "sha256-LgMg7oxe7xOPujmxo3a/QbOcDlRS9+wK+jKl8K82Sv0=",
+        "lastModified": 1796046598,
+        "narHash": "sha256-KkAWDaSzZboucmsqSGiAkR5gSjuyeAqjUC4O1s9rJ4s=",
         "owner": "vixhentx",
         "repo": "breeze",
-        "rev": "41d0dcf2f7ed0f0e15b3b3fc7570a81dbeeac4bc",
+        "rev": "718c79f9b5574c23ebfd0585470c7a305408226a",
         "type": "github"
       },
       "original": {
