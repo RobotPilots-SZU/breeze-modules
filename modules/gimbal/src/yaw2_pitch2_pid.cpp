@@ -146,10 +146,10 @@ struct Yaw2Pitch2PidModule::Impl
 		const auto bodypitch = BodyPitchControllers.Mechanical.Update(
 		    BodyPitchZero.UpPitch.Value, bodyPitchFeedback.Angle.Value, bodyPitchFeedback.Speed.Value * 6.0F, delta);
 
-		Self.OutHeadYawMotor({.Torque = {headyaw}});
-		Self.OutBodyYawMotor({.Torque = {bodyyaw}});
-		Self.OutHeadPitchMotor({.Torque = {headpitch}});
-		Self.OutBodyPitchMotor({.Torque = {bodypitch}});
+		Self.OutHeadYawMotor(models::MotorControl{models::NewtonMeter<float>{headyaw}});
+		Self.OutBodyYawMotor(models::MotorControl{models::NewtonMeter<float>{bodyyaw}});
+		Self.OutHeadPitchMotor(models::MotorControl{models::NewtonMeter<float>{headpitch}});
+		Self.OutBodyPitchMotor(models::MotorControl{models::NewtonMeter<float>{bodypitch}});
 	}
 
 	void UpdateMechanical(
@@ -173,10 +173,10 @@ struct Yaw2Pitch2PidModule::Impl
 
 		const auto bodypitch = BodyPitchControllers.Mechanical.Update(
 		    BodyPitchZero.UpPitch.Value, bodyPitchFeedback.Angle.Value, bodyPitchFeedback.Speed.Value * 6.0F, delta);
-		Self.OutHeadYawMotor({.Torque = {headyaw}});
-		Self.OutBodyYawMotor({.Torque = {bodyyaw}});
-		Self.OutHeadPitchMotor({.Torque = {headpitch}});
-		Self.OutBodyPitchMotor({.Torque = {bodypitch}});
+		Self.OutHeadYawMotor(models::MotorControl{models::NewtonMeter<float>{headyaw}});
+		Self.OutBodyYawMotor(models::MotorControl{models::NewtonMeter<float>{bodyyaw}});
+		Self.OutHeadPitchMotor(models::MotorControl{models::NewtonMeter<float>{headpitch}});
+		Self.OutBodyPitchMotor(models::MotorControl{models::NewtonMeter<float>{bodypitch}});
 	}
 
 	void UpdateHole(
@@ -258,10 +258,10 @@ Yaw2Pitch2PidModule::Yaw2Pitch2PidModule(Param param)
 		      break;
 	      default:
 		      _impl.CheckMode(models::GimbalControlMode::Sleep);
-		      OutHeadYawMotor({.Torque = {0}});
-		      OutBodyYawMotor({.Torque = {0}});
-		      OutHeadPitchMotor({.Torque = {0}});
-		      OutBodyPitchMotor({.Torque = {0}});
+		      OutHeadYawMotor(models::MotorControl{models::NewtonMeter<float>{0}});
+		      OutBodyYawMotor(models::MotorControl{models::NewtonMeter<float>{0}});
+		      OutHeadPitchMotor(models::MotorControl{models::NewtonMeter<float>{0}});
+		      OutBodyPitchMotor(models::MotorControl{models::NewtonMeter<float>{0}});
 		      break;
 	      }
       }),

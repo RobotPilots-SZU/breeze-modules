@@ -79,7 +79,7 @@ struct Yaw1Pitch1PidModule::Impl
 	Param Parameters;
 	ModedMotorControllers YawControllers;
 	ModedMotorControllers PitchControllers;
-	models::GimbalControlMode ModeCache = models::GimbalControlMode::None;
+	models::GimbalControlMode ModeCache = models::GimbalControlMode::Sleep;
 	std::int64_t LastTime = 0;
 
 	Impl(Yaw1Pitch1PidModule& self, const Param& param)
@@ -107,8 +107,8 @@ struct Yaw1Pitch1PidModule::Impl
 		    YawControllers.Gyro.Update(target.Yaw.Value, feedback.Yaw.Value, feedback.YawRate.Value, delta);
 		const auto pitch =
 		    PitchControllers.Gyro.Update(target.Pitch.Value, feedback.Pitch.Value, feedback.PitchRate.Value, delta);
-		Self.OutYawMotor({.Torque = {yaw}});
-		Self.OutPitchMotor({.Torque = {pitch}});
+		Self.OutYawMotor(models::MotorControl{models::NewtonMeter<float>{yaw}});
+		Self.OutPitchMotor(models::MotorControl{models::NewtonMeter<float>{pitch}});
 	}
 
 	void UpdateMechanical(
@@ -125,8 +125,8 @@ struct Yaw1Pitch1PidModule::Impl
 		const auto pitch = PitchControllers.Mechanical.Update(
 		    target.Pitch.Value, pitchFeedback.Angle.Value, pitchFeedback.Speed.Value * 6.0F, delta
 		);
-		Self.OutYawMotor({.Torque = {yaw}});
-		Self.OutPitchMotor({.Torque = {pitch}});
+		Self.OutYawMotor(models::MotorControl{models::NewtonMeter<float>{yaw}});
+		Self.OutPitchMotor(models::MotorControl{models::NewtonMeter<float>{pitch}});
 	}
 
 	void Start() { LastTime = k_uptime_get(); }
@@ -153,9 +153,9 @@ Yaw1Pitch1PidModule::Yaw1Pitch1PidModule(Param param)
 	      }
 	      else
 	      {
-		      _impl.CheckMode(models::GimbalControlMode::None);
-		      OutYawMotor({.Torque = {0}});
-		      OutPitchMotor({.Torque = {0}});
+		      _impl.CheckMode(models::GimbalControlMode::Sleep);
+		      OutYawMotor(models::MotorControl{models::NewtonMeter<float>{0}});
+		      OutPitchMotor(models::MotorControl{models::NewtonMeter<float>{0}});
 	      }
       }),
       _impl(*new (_storage) Impl{*this, param})
