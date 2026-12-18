@@ -1,0 +1,7 @@
+&uart8 {
+    current-speed = <115200>;
+};
+
+&uart9 {
+    current-speed = <115200>;
+};

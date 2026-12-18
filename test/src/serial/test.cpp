@@ -24,13 +24,11 @@ namespace
 {
 
 using breeze::serial::Config;
-using breeze::serial::Executor;
 using breeze::serial::Module;
 using breeze::serial::ReceiveMode;
-using breeze::serial::RxBuffers;
-using breeze::serial::RxStorage;
+using breeze::serial::Storage;
 static_assert(Config{}.DeliverySize == 512);
-static_assert(std::is_constructible_v<Module, Executor&, const device&, RxBuffers, RxStorage>);
+static_assert(std::is_constructible_v<Module, const device&, k_work_q&, Storage>);
 
 // NOLINTBEGIN(bugprone-branch-clone): Zephyr stack alignment expands to MAX(x, x) on this board.
 K_THREAD_STACK_DEFINE(sharedStack, 4096);
@@ -175,80 +173,64 @@ struct Recorder
 
 struct Harness
 {
-	std::uint8_t FirstInput[2 * BUFFER_SIZES[0]]{}, SecondInput[2 * BUFFER_SIZES[1]]{},
-	    ThirdInput[2 * BUFFER_SIZES[2]]{};
-	bool FirstFree[2]{}, SecondFree[2]{}, ThirdFree[2]{};
-	std::uint8_t FirstQueue[RING_SIZES[0]]{}, SecondQueue[RING_SIZES[1]]{}, ThirdQueue[RING_SIZES[2]]{};
-	RxBuffers FirstDma{FirstInput, FirstFree}, SecondDma{SecondInput, SecondFree}, ThirdDma{ThirdInput, ThirdFree};
+	std::uint8_t FirstInput[2][BUFFER_SIZES[0]]{}, SecondInput[2][BUFFER_SIZES[1]]{}, ThirdInput[2][BUFFER_SIZES[2]]{};
 
-	RxStorage FirstRx{FirstQueue}, SecondRx{SecondQueue}, ThirdRx{ThirdQueue};
-	Executor Shared{{.Stack = sharedStack, .StackSize = K_THREAD_STACK_SIZEOF(sharedStack)}};
-	Executor Isolated{{.Stack = isolatedStack, .StackSize = K_THREAD_STACK_SIZEOF(isolatedStack)}};
+	std::uint8_t FirstQueue[RING_SIZES[0]]{}, SecondQueue[RING_SIZES[1]]{}, ThirdQueue[RING_SIZES[2]]{};
+
+	k_work_q Shared{};
+	k_work_q Isolated{};
 	Module First{
-	    Shared,
 	    *SerialTestDevice(0),
-	    FirstDma,
-	    FirstRx,
+	    Shared,
+	    {FirstInput[0], FirstInput[1], FirstQueue},
 	    {.DeliverySize = DELIVERY_SIZES[0], .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Module Second{
-	    Shared,
 	    *SerialTestDevice(1),
-	    SecondDma,
-	    SecondRx,
+	    Shared,
+	    {SecondInput[0], SecondInput[1], SecondQueue},
 	    {.DeliverySize = DELIVERY_SIZES[1], .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Module Third{
-	    Isolated,
 	    *SerialTestDevice(2),
-	    ThirdDma,
-	    ThirdRx,
+	    Isolated,
+	    {ThirdInput[0], ThirdInput[1], ThirdQueue},
 	    {.DeliverySize = DELIVERY_SIZES[2], .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	std::array<Recorder, 3> Recorders{};
-	std::uint8_t IrqInput[64]{}, CyclicInput[64]{}, SingleInput[64]{}, PollInput[32]{}, PoolInput[3 * 64]{};
-	bool IrqFree[1]{}, CyclicFree[1]{}, SingleFree[1]{}, PollFree[1]{}, PoolFree[3]{};
-	std::uint8_t IrqQueue[64 * 8]{}, CyclicQueue[64 * 8]{}, SingleQueue[64 * 8]{}, PollQueue[32 * 8]{},
-	    PoolQueue[64 * 8]{};
-	RxBuffers IrqBuffers{IrqInput, IrqFree}, CyclicBuffers{CyclicInput, CyclicFree},
-	    SingleBuffers{SingleInput, SingleFree};
-	RxBuffers PollBuffers{PollInput, PollFree}, PoolBuffers{PoolInput, PoolFree};
+	std::uint8_t CyclicInput[64]{}, SingleInput[64]{}, DualInput[2][64]{};
 
-	RxStorage IrqStorage{IrqQueue}, CyclicStorage{CyclicQueue}, SingleStorage{SingleQueue};
-	RxStorage PollStorage{PollQueue}, PoolStorage{PoolQueue};
+	std::uint8_t IrqQueue[64 * 8]{}, CyclicQueue[64 * 8]{}, SingleQueue[64 * 8]{}, PollQueue[32 * 8]{},
+	    DualQueue[64 * 8]{};
+
 	Module Irq{
-	    Shared,
 	    *SerialTestDevice(3),
-	    IrqBuffers,
-	    IrqStorage,
+	    Shared,
+	    {.Queue = IrqQueue},
 	    {.Mode = ReceiveMode::Interrupt, .DeliverySize = 16, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Module Poll{
-	    Shared,
 	    *SerialTestDevice(4),
-	    PollBuffers,
-	    PollStorage,
+	    Shared,
+	    {.Queue = PollQueue},
 	    {.Mode = ReceiveMode::Polling, .DeliverySize = 16, .PollIntervalMs = 1, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Module Cyclic{
-	    Shared,
 	    *SerialTestDevice(5),
-	    CyclicBuffers,
-	    CyclicStorage,
+	    Shared,
+	    {CyclicInput, {}, CyclicQueue},
 	    {.DeliverySize = 16, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Module Single{
-	    Shared,
 	    *SerialTestDevice(6),
-	    SingleBuffers,
-	    SingleStorage,
+	    Shared,
+	    {SingleInput, {}, SingleQueue},
 	    {.DeliverySize = 16, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
-	Module Pool{
-	    Shared,
+	Module Dual{
 	    *SerialTestDevice(7),
-	    PoolBuffers,
-	    PoolStorage,
+	    Shared,
+	    {DualInput[0], DualInput[1], DualQueue},
 	    {.DeliverySize = 16, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	Recorder Extra{};
@@ -274,10 +256,12 @@ struct Harness
 		Poll.OutReceive >> Extra.Receive;
 		Cyclic.OutReceive >> Extra.Receive;
 		Single.OutReceive >> Extra.Receive;
-		Pool.OutReceive >> Extra.Receive;
+		Dual.OutReceive >> Extra.Receive;
 		Recorders[1].Peer = &Recorders[0];
-		Shared.Start();
-		Isolated.Start();
+		k_work_queue_init(&Shared);
+		k_work_queue_start(&Shared, sharedStack, K_THREAD_STACK_SIZEOF(sharedStack), 5, nullptr);
+		k_work_queue_init(&Isolated);
+		k_work_queue_start(&Isolated, isolatedStack, K_THREAD_STACK_SIZEOF(isolatedStack), 5, nullptr);
 		zassert_ok(First.Start());
 		zassert_ok(Second.Start());
 		zassert_ok(Third.Start());
@@ -285,7 +269,7 @@ struct Harness
 		zassert_ok(Poll.Start());
 		zassert_ok(Cyclic.Start());
 		zassert_ok(Single.Start());
-		zassert_ok(Pool.Start());
+		zassert_ok(Dual.Start());
 	}
 };
 
@@ -345,10 +329,9 @@ ZTEST(serial, empty_ready_does_not_emit_data)
 
 ZTEST(serial, delivers_during_start_and_recovers_an_early_disable)
 {
-	static std::uint8_t input[32]{}, queue[32]{};
-	static bool freeBuffers[2]{};
+	static std::uint8_t input[2][16]{}, queue[32]{};
 
-	static Module receiver{harness->Shared, *SerialTestDevice(8), {input, freeBuffers}, {queue}, {.DeliverySize = 16}};
+	static Module receiver{*SerialTestDevice(8), harness->Shared, {input[0], input[1], queue}, {.DeliverySize = 16}};
 	receiver.OutReceive >> harness->Extra.Receive;
 	SerialTestFaults faults{};
 	faults.OnEnable = [](const device* dev) {
@@ -380,7 +363,7 @@ ZTEST(serial, callbacks_borrow_the_application_ring)
 	zassert_true(borrowed);
 }
 
-ZTEST(serial, outputs_use_assigned_executors)
+ZTEST(serial, outputs_use_assigned_work_queues)
 {
 	const std::uint8_t byte = 42;
 	for (std::size_t i = 0; i < 3; ++i)
@@ -546,7 +529,7 @@ ZTEST(serial, recovers_after_repeated_enable_failures)
 	auto& output = harness->Recorders[0];
 	const auto* dev = SerialTestDevice(0);
 	std::size_t received = 0;
-	for (const int error : {-EINVAL, -EFAULT, -EAGAIN})
+	for (const int error : {-EINVAL, -EFAULT, -EAGAIN, -EBUSY})
 	{
 		SerialTestResetSupplied(dev);
 		const auto before = SerialTestEnableCount(dev);
@@ -727,6 +710,73 @@ ZTEST(serial, released_buffer_satisfies_a_pending_request)
 	harness->Recorders[0].ExpectBytes(expected);
 }
 
+ZTEST(serial, full_poll_batches_do_not_wait_for_interval)
+{
+	const auto* dev = SerialTestDevice(11);
+	static std::uint8_t queue[128]{};
+	static Module receiver{
+	    *dev, harness->Shared, {.Queue = queue}, {.Mode = ReceiveMode::Polling, .PollIntervalMs = 2000}
+	};
+	receiver.OutReceive >> harness->Extra.Receive;
+	std::array<std::uint8_t, 70> bytes{};
+	std::iota(bytes.begin(), bytes.end(), std::uint8_t{1});
+	SerialTestFifoFeed(dev, bytes.data(), bytes.size(), false);
+	zassert_ok(receiver.Start());
+	harness->Extra.ExpectBytes(bytes);
+}
+
+ZTEST(serial, irq_error_disables_only_failed_port)
+{
+	const auto* dev = SerialTestDevice(12);
+	static std::uint8_t queue[32]{};
+	static Module receiver{*dev, harness->Shared, {.Queue = queue}, {.Mode = ReceiveMode::Interrupt}};
+	zassert_ok(receiver.Start());
+	SerialTestSetFaults(dev, {.FifoReadError = -EIO});
+	const std::uint8_t byte = 1;
+	SerialTestFifoFeed(dev, &byte, 1, true);
+	zassert_equal(receiver.Error(), -EIO);
+	zassert_false(SerialTestIrqEnabled(dev));
+	zassert_true(SerialTestIrqEnabled(SerialTestDevice(3)));
+}
+
+ZTEST(serial, rejected_dma_memory_stops_without_restart)
+{
+	const auto* dev = SerialTestDevice(15);
+	static std::uint8_t input[2][16]{}, queue[32]{};
+	static Module receiver{*dev, harness->Shared, {input[0], input[1], queue}};
+	zassert_ok(receiver.Start());
+	SerialTestSetFaults(dev, {.BufferError = -EFAULT});
+	SerialTestRotate(dev);
+	k_sleep(K_MSEC(10));
+	zassert_equal(receiver.Error(), -EFAULT);
+	zassert_equal(SerialTestDisableCount(dev), 1);
+	zassert_equal(SerialTestEnableCount(dev), 1);
+}
+
+ZTEST(serial, persistent_dma_enable_error_stops_retries)
+{
+	const auto* dev = SerialTestDevice(16);
+	static std::uint8_t input[32]{}, queue[32]{};
+	static Module receiver{*dev, harness->Shared, {input, {}, queue}, {.RxRetryIntervalMs = 5}};
+	zassert_ok(receiver.Start());
+	SerialTestSetFaults(dev, {.EnableError = -EINVAL, .EnableFailures = 4});
+	SerialTestDisable(dev);
+	k_sleep(K_MSEC(100));
+	zassert_equal(receiver.Error(), -EINVAL);
+	zassert_equal(SerialTestEnableCount(dev), 4);
+}
+
+ZTEST(serial, polling_retries_after_runtime_error)
+{
+	const auto* dev = SerialTestDevice(4);
+	SerialTestFaults faults{};
+	faults.PollError = -EBUSY;
+	SerialTestSetFaults(dev, faults);
+	const std::array<std::uint8_t, 2> bytes{1, 2};
+	SerialTestFifoFeed(dev, bytes.data(), bytes.size(), false);
+	harness->Extra.ExpectBytes(bytes);
+}
+
 ZTEST(serial, polling_reads_and_splits_available_bytes)
 {
 	constexpr std::size_t POLL_PAYLOAD_SIZE = 70;
@@ -774,7 +824,7 @@ ZTEST(serial, single_normal_buffer_restarts_after_full_buffer)
 	harness->Extra.ExpectBytes(expected);
 }
 
-ZTEST(serial, buffer_pool_receives_across_rotations)
+ZTEST(serial, double_buffer_receives_across_rotations)
 {
 	const auto* dev = SerialTestDevice(7);
 	const std::array<std::uint8_t, 6> bytes{81, 82, 83, 84, 85, 86};
@@ -789,15 +839,13 @@ ZTEST(serial, buffer_pool_receives_across_rotations)
 ZTEST(serial, startup_returns_errors_releases_buffers_and_does_not_retry)
 {
 	constexpr std::size_t RETRY_UART = 9;
-	static std::uint8_t input[64]{}, queue[128]{};
-	static bool freeBuffers[2]{};
+	static std::uint8_t input[2][32]{}, queue[128]{};
 
 	const auto* dev = SerialTestDevice(RETRY_UART);
 	static Module receiver{
-	    harness->Shared,
 	    *SerialTestDevice(RETRY_UART),
-	    {input, freeBuffers},
-	    {queue},
+	    harness->Shared,
+	    {input[0], input[1], queue},
 	    {.DeliverySize = 16, .RxRetryIntervalMs = RETRY_INTERVAL_MS}
 	};
 	receiver.OutReceive >> harness->Extra.Receive;
@@ -813,7 +861,7 @@ ZTEST(serial, startup_returns_errors_releases_buffers_and_does_not_retry)
 	SerialTestSetFaults(dev, faults);
 	zassert_equal(receiver.Start(), -EFAULT);
 	zassert_true(SerialTestCallbackRegistered(dev));
-	zassert_true(freeBuffers[0] && freeBuffers[1]);
+
 	k_sleep(K_MSEC(4 * RETRY_INTERVAL_MS));
 	zassert_equal(SerialTestEnableCount(dev), 1);
 	SerialTestSetFaults(dev, {});
@@ -827,49 +875,56 @@ ZTEST(serial, startup_returns_errors_releases_buffers_and_does_not_retry)
 ZTEST(serial, unsupported_receive_modes_return_the_driver_error)
 {
 	constexpr std::size_t UNSUPPORTED_UART = 14;
-	static std::uint8_t asyncInput[32]{}, irqInput[32]{}, asyncRing[64]{}, irqRing[64]{};
-	static bool asyncFree[1]{}, irqFree[1]{};
+	static std::uint8_t asyncInput[32]{}, asyncRing[64]{}, irqRing[64]{};
 
-	static Module async{harness->Shared, *SerialTestDevice(UNSUPPORTED_UART), {asyncInput, asyncFree}, {asyncRing}};
+	static Module async{*SerialTestDevice(UNSUPPORTED_UART), harness->Shared, {asyncInput, {}, asyncRing}};
 	static Module irq{
-	    harness->Shared,
-	    *SerialTestDevice(UNSUPPORTED_UART),
-	    {irqInput, irqFree},
-	    {irqRing},
-	    {.Mode = ReceiveMode::Interrupt}
+	    *SerialTestDevice(UNSUPPORTED_UART), harness->Shared, {.Queue = irqRing}, {.Mode = ReceiveMode::Interrupt}
 	};
 	zassert_equal(async.Start(), -ENOSYS);
 	zassert_equal(irq.Start(), -ENOSYS);
 	zassert_false(SerialTestCallbackRegistered(SerialTestDevice(UNSUPPORTED_UART)));
 	zassert_false(SerialTestIrqEnabled(SerialTestDevice(UNSUPPORTED_UART)));
-	zassert_true(asyncFree[0] && irqFree[0]);
+}
+
+ZTEST(serial, rejects_invalid_storage_and_unstarted_queue)
+{
+	k_work_q idle{};
+	std::uint8_t input[32]{}, queue[32]{};
+	const auto& uart = *SerialTestDevice(10);
+	Module unstarted{uart, idle, {input, {}, queue}};
+	zassert_equal(unstarted.Start(), -EINVAL);
+	std::uint8_t small[16]{};
+	for (auto storage :
+	     {Storage{{}, {}, queue}, Storage{input, small, queue}, Storage{input, input, queue}, Storage{input, {}, small},
+	      Storage{input, {}, input}})
+	{
+		Module invalid{uart, harness->Shared, storage};
+		zassert_equal(invalid.Start(), -EINVAL);
+	}
 }
 
 ZTEST(serial, unready_device_is_a_start_error_without_side_effects)
 {
 	constexpr std::size_t UNREADY_UART = 10;
 	static std::uint8_t input[32]{}, queue[64]{};
-	static bool freeBuffers[1]{};
 
-	static Module receiver{harness->Shared, *SerialTestDevice(UNREADY_UART), {input, freeBuffers}, {queue}};
+	static Module receiver{*SerialTestDevice(UNREADY_UART), harness->Shared, {input, {}, queue}};
 	zassert_equal(receiver.Start(), -ENODEV);
 	zassert_false(SerialTestCallbackRegistered(SerialTestDevice(UNREADY_UART)));
 	zassert_equal(SerialTestEnableCount(SerialTestDevice(UNREADY_UART)), 0);
-	zassert_true(freeBuffers[0]);
 }
 
 ZTEST(serial, polling_start_preserves_prefix_and_returns_native_error)
 {
 	constexpr std::size_t POLL_FAULT_UART = 13;
-	static std::uint8_t input[32]{}, queue[64]{};
-	static bool freeBuffers[1]{};
+	static std::uint8_t queue[64]{};
 
 	const auto* dev = SerialTestDevice(POLL_FAULT_UART);
 	static Module receiver{
-	    harness->Shared,
 	    *SerialTestDevice(POLL_FAULT_UART),
-	    {input, freeBuffers},
-	    {queue},
+	    harness->Shared,
+	    {.Queue = queue},
 	    {.Mode = ReceiveMode::Polling, .DeliverySize = 8, .PollIntervalMs = 1}
 	};
 	receiver.OutReceive >> harness->Extra.Receive;
@@ -935,7 +990,7 @@ ZTEST(serial, duplicate_requests_do_not_stop_rx)
 	const auto responses = SerialTestResponseCount(dev);
 	const auto enables = SerialTestEnableCount(dev);
 	const auto disables = SerialTestDisableCount(dev);
-	const auto dropped = harness->Pool.DroppedBytes();
+	const auto dropped = harness->Dual.DroppedBytes();
 	const std::uint8_t byte = 44;
 	auto& gate = harness->Recorders[0];
 	gate.Block();
@@ -949,7 +1004,7 @@ ZTEST(serial, duplicate_requests_do_not_stop_rx)
 	SerialTestFeed(dev, &byte, 1, 0);
 	k_sem_give(&gate.Release);
 	harness->Extra.ExpectBytes({&byte, 1});
-	zassert_equal(harness->Pool.DroppedBytes(), dropped);
+	zassert_equal(harness->Dual.DroppedBytes(), dropped);
 	zassert_equal(SerialTestEnableCount(dev), enables);
 	zassert_equal(SerialTestDisableCount(dev), disables);
 	SerialTestRotate(dev);
