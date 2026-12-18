@@ -19,13 +19,3 @@ target_link_libraries(breeze_shooter PUBLIC
     PRIVATE
     robotpilots::algorithm
 )
-
-if(CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER)
-    add_library(breeze_shooter_speed_adapter INTERFACE)
-    target_include_directories(breeze_shooter_speed_adapter INTERFACE "inc")
-    target_link_libraries(breeze_shooter_speed_adapter INTERFACE
-        ramenx
-        breeze::module::models
-    )
-    add_library(breeze::module::shooter_speed_adapter ALIAS breeze_shooter_speed_adapter)
-endif()

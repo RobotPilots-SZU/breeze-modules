@@ -131,6 +131,28 @@ struct FeedConfig
 	FeedShootConfig Shoot;                               ///< 拨弹配置
 };
 
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+/**
+ * @brief 弹速自适应配置
+ *
+ * @note 用于后续按弹速反馈调整摩擦轮目标转速; 当前自适应控制逻辑尚未实现.
+ *       理想区间包含两端; 欠速低于 IdealSpeedMin; 偏高介于 IdealSpeedMax 与 OverSpeedThreshold 之间;
+ *       弹速达到 OverSpeedThreshold 时按超速处理; 任意非欠速样本清零连续欠速计数.
+ */
+struct ShootSpeedAdaptConfig
+{
+	float IdealSpeedMin{};            ///< 理想弹速下限(m/s), 包含边界
+	float IdealSpeedMax{};            ///< 理想弹速上限(m/s), 包含边界
+	float OverSpeedThreshold{};       ///< 超速阈值(m/s), 包含边界, 大于 IdealSpeedMax
+	float FricSpeedMin{};             ///< 摩擦轮最小转速(rpm)
+	float FricSpeedMax{};             ///< 摩擦轮最大转速(rpm)
+	float OverSpeedAdjustment{};      ///< 达到超速阈值时立即降低的转速(rpm)
+	float LowSpeedAdjustment{};       ///< 连续欠速达到配置次数后增加的转速(rpm)
+	std::uint16_t LowSpeedMaxCount{}; ///< 触发加速所需的连续欠速次数
+	float HighSpeedAdjustment{};      ///< 偏高档比例降速的最大调整量(rpm)
+};
+#endif
+
 /**
  * @brief 发射模块配置
  *
@@ -145,6 +167,9 @@ struct ShooterConfig
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 	/// 必须显式提供; 仅在构造 Module/Shooter 时读取, 子模块保存配置副本.
 	const ShootHeatLimitConfig& HeatLimitConf;
+#endif
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	const ShootSpeedAdaptConfig& SpeedAdaptConf; ///< 构造时复制弹速自适应配置
 #endif
 };
 
