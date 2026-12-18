@@ -1,4 +1,6 @@
 #include "breeze/chassis/chassis_mecanum.hpp"
+#include "breeze/models/unit.hpp"
+#include "breeze/models/utils.hpp"
 #include "internal_config.hpp"
 #include <algorithm>
 #include <cmath>
@@ -8,7 +10,6 @@
 
 namespace breeze::chassis::mecanum
 {
-
 #pragma region config
 
 // 秒与分钟换算
@@ -20,106 +21,70 @@ constexpr float RADIANS_PER_DEGREE = std::numbers::pi_v<float> / 180.0f;
 
 #pragma region control
 
+/**
+ * @brief Module类 的 private成员
+ *
+ */
 struct Module::Impl
 {
+	// 底盘电机pid控制器
+	using PidControl = models::IndexedEnumArray<MotorPosition, robotpilots::algorithm::Pid<float>, MOTOR_POSITIONS>;
+
+	// 底盘轮子速度（以推动底盘前进为正）
+	using WheelSpeeds = models::IndexedEnumArray<MotorPosition, models::Meter<float>, MOTOR_POSITIONS>;
+
+	// 底盘电机转速误差（rpm）
+	using MotorRpmErrors = models::IndexedEnumArray<MotorPosition, models::Rpm<float>, MOTOR_POSITIONS>;
+
+	// 底盘电机反馈
+	using MotorReports = models::IndexedEnumArray<MotorPosition, models::MotorReport, MOTOR_POSITIONS>;
+
+	// 底盘电机输出（N*m）
+	using MotorOutputs = models::IndexedEnumArray<MotorPosition, models::NewtonMeter<float>, MOTOR_POSITIONS>;
+
 	Module& ChassisModule;        // 外层底盘模块的引用，用于拉取反馈和推送控制输出
 	Config ChassisConfig;         // 底盘配置
-	MotorConfig MotorsConfig;     // 底盘电机配置
+	MotorConfig MotorConfigs;     // 底盘电机配置
+	PidControl PidControllers;    // Pid控制器
 	std::int64_t LastPidTime{-1}; // 上一次 pid 调用时间，-1 表示尚未建立计时基准
 	models::ChassisCmd Target{};  // 底盘目标值缓存
+
 	// TODO 除了加锁或许还有别的办法，但加锁是可用的
 	k_mutex TargetMutex{};                                   // 保护目标值缓存读写
 	models::Workstate WorkState{models::Workstate::Offline}; // 工作状态缓存
 
-	struct Pid // 底盘电机pid控制器
-	{
-		robotpilots::algorithm::Pid<float> LeftFront;
-		robotpilots::algorithm::Pid<float> LeftBehind;
-		robotpilots::algorithm::Pid<float> RightFront;
-		robotpilots::algorithm::Pid<float> RightBehind;
-
-		void Reset()
-		{
-			LeftFront.Reset();
-			LeftBehind.Reset();
-			RightFront.Reset();
-			RightBehind.Reset();
-		}
-	} PidControllers;
-
-	struct WheelSpeed // 底盘轮子速度（以推动底盘前进为正）
-	{
-		models::Meter<float> LeftFront;
-		models::Meter<float> LeftBehind;
-		models::Meter<float> RightFront;
-		models::Meter<float> RightBehind;
-	};
-	struct MotorRpmError // 底盘电机转速误差（rpm）
-	{
-		models::Rpm<float> LeftFront;
-		models::Rpm<float> LeftBehind;
-		models::Rpm<float> RightFront;
-		models::Rpm<float> RightBehind;
-	};
-
-	struct MotorReport // 底盘电机反馈
-	{
-		models::MotorReport LeftFront;   // 左前
-		models::MotorReport LeftBehind;  // 左后
-		models::MotorReport RightFront;  // 右前
-		models::MotorReport RightBehind; // 右后
-	};
-	struct MotorOutput // 底盘电机输出（N*m）
-	{
-		models::NewtonMeter<float> LeftFront;   // 左前
-		models::NewtonMeter<float> LeftBehind;  // 左后
-		models::NewtonMeter<float> RightFront;  // 右前
-		models::NewtonMeter<float> RightBehind; // 右后
-	};
-
+	// 构造函数
 	Impl(Module& module, const Config& chassisConfig, const MotorConfig& motorConfig);
-	void SetTarget(const models::ChassisCmd& target, models::Workstate workState);
-	void Update();
-	void Reset();
 
-	MotorOutput PidUpdate(const MotorRpmError& error); // 底盘pid解算
+	// 底盘pid解算
+	MotorOutputs PidUpdate(const MotorRpmErrors& error);
 
-	WheelSpeed MecSolve(const breeze::models::ChassisCmd& target) const; // 麦轮解算
+	// 麦轮解算
+	WheelSpeeds MecSolve(const breeze::models::ChassisCmd& target) const;
 
-	models::ChassisCmd CurrentSpeedSolve(const MotorReport& report) const; // 底盘当前速度解算
+	// 底盘当前速度解算
+	models::ChassisCmd CurrentSpeedSolve(const MotorReports& report) const;
 
-	void OutputUpdate(const models::ChassisCmd& target, const models::Workstate& workState); // 底盘电机输出更新
+	// 底盘电机输出更新
+	void OutputUpdate(const models::ChassisCmd& target, const models::Workstate& workState);
 };
 
+/**
+ * @brief 构造 Module类 的 private成员
+ *
+ * @param module Module类
+ * @param chassisConfig 底盘基本信息
+ * @param motorConfig 底盘电机配置
+ */
 Module::Impl::Impl(Module& module, const Config& chassisConfig, const MotorConfig& motorConfig)
     : ChassisModule(module),
       ChassisConfig(chassisConfig),
-      MotorsConfig(motorConfig),
-      PidControllers{
-          robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.LeftFront.SpeedPid)},
-          robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.LeftBehind.SpeedPid)},
-          robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.RightFront.SpeedPid)},
-          robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig.RightBehind.SpeedPid)},
-      }
+      MotorConfigs(motorConfig),
+      PidControllers{[&motorConfig](MotorPosition position) {
+	      return robotpilots::algorithm::Pid<float>{MotorPidConfig(motorConfig[position].SpeedPid)};
+      }}
 {
 	k_mutex_init(&TargetMutex);
-}
-
-void Module::Impl::SetTarget(const models::ChassisCmd& target, models::Workstate workState)
-{
-	k_mutex_lock(&TargetMutex, K_FOREVER);
-	Target = target;
-	WorkState = workState;
-	k_mutex_unlock(&TargetMutex);
-}
-
-void Module::Impl::Update()
-{
-	k_mutex_lock(&TargetMutex, K_FOREVER);
-	const auto target = Target;
-	const auto workState = WorkState;
-	k_mutex_unlock(&TargetMutex);
-	OutputUpdate(target, workState);
 }
 
 /**
@@ -130,26 +95,42 @@ void Module::Impl::Update()
  */
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 Module::Module(const Config& chassisConfig, const MotorConfig& motorConfig)
-    : Target([this](const auto& target, const auto& workState) { _impl.SetTarget(target, workState); }),
-      InTick([this]() { _impl.Update(); }),
+    : TargetPort([this](const auto& target, const auto& workState) {
+	      k_mutex_lock(&_impl.TargetMutex, K_FOREVER);
+	      _impl.Target = target;
+	      _impl.WorkState = workState;
+	      k_mutex_unlock(&_impl.TargetMutex);
+      }),
+      InTickPort([this]() {
+	      k_mutex_lock(&_impl.TargetMutex, K_FOREVER);
+	      const auto target = _impl.Target;
+	      const auto workState = _impl.WorkState;
+	      k_mutex_unlock(&_impl.TargetMutex);
+	      _impl.OutputUpdate(target, workState);
+      }),
       _impl(*new (_storage) Impl{*this, chassisConfig, motorConfig})
 {
 	static_assert(sizeof(Impl) <= IMPL_SIZE);
 	static_assert(alignof(Impl) <= alignof(std::max_align_t));
 }
 
+/**
+ * @brief 析构函数
+ *
+ */
 Module::~Module() { _impl.~Impl(); }
-
-void Module::Reset() { _impl.Reset(); }
 
 /**
  * @brief 重置底盘Pid
  *
  */
-void Module::Impl::Reset()
+void Module::Reset()
 {
-	PidControllers.Reset();
-	LastPidTime = -1;
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		_impl.PidControllers[position].Reset();
+	}
+	_impl.LastPidTime = -1;
 }
 
 /**
@@ -158,7 +139,7 @@ void Module::Impl::Reset()
  * @param error 底盘电机转速误差（rpm）
  * @return Module::Impl::MotorOutput 四个电机的输出扭矩（N*m）
  */
-Module::Impl::MotorOutput Module::Impl::PidUpdate(const MotorRpmError& error)
+Module::Impl::MotorOutputs Module::Impl::PidUpdate(const MotorRpmErrors& error)
 {
 	// 首帧及 Reset 后首帧建立时间基准并输出零扭矩
 	if (LastPidTime < 0)
@@ -191,12 +172,12 @@ Module::Impl::MotorOutput Module::Impl::PidUpdate(const MotorRpmError& error)
 		    return config.MaxOutput > 0.0f ? std::clamp(torque, -config.MaxOutput, config.MaxOutput) : torque;
 	    };
 
-	return {
-	    .LeftFront = {update(PidControllers.LeftFront, MotorsConfig.LeftFront.SpeedPid, error.LeftFront)},
-	    .LeftBehind = {update(PidControllers.LeftBehind, MotorsConfig.LeftBehind.SpeedPid, error.LeftBehind)},
-	    .RightFront = {update(PidControllers.RightFront, MotorsConfig.RightFront.SpeedPid, error.RightFront)},
-	    .RightBehind = {update(PidControllers.RightBehind, MotorsConfig.RightBehind.SpeedPid, error.RightBehind)},
-	};
+	MotorOutputs output{};
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		output[position] = {update(PidControllers[position], MotorConfigs[position].SpeedPid, error[position])};
+	}
+	return output;
 }
 
 /**
@@ -206,40 +187,40 @@ Module::Impl::MotorOutput Module::Impl::PidUpdate(const MotorRpmError& error)
  * @param report 电机反馈
  * @return models::ChassisCmd
  */
-models::ChassisCmd Module::Impl::CurrentSpeedSolve(const MotorReport& report) const
+models::ChassisCmd Module::Impl::CurrentSpeedSolve(const MotorReports& report) const
 {
 	// Rpm 转换为 米/秒 的系数
 	const float meterPerRpm = 2.0f * std::numbers::pi_v<float> * ChassisConfig.WheelRadius.Value / SECONDS_PER_MINUTE;
 
 	// 计算轮缘线速度
-	const auto linearSpeed = [meterPerRpm](const breeze::models::MotorReport& feedback, const WheelConfig& config) {
+	const auto linearSpeed = [meterPerRpm](const models::MotorReport& report, const WheelConfig& config) {
 		// 反馈已是输出轴 rpm，转换为轮缘线速度并统一到前进方向，无需再换算减速比。
-		return models::Meter<float>{feedback.Speed.Value * meterPerRpm * DirectionScale(config.Direction)};
+		return models::Meter<float>{report.Speed.Value * meterPerRpm * DirectionScale(config.Direction)};
 	};
 
 	// 计算底盘各个轮子的轮缘线速度
-	const WheelSpeed wheel{
-	    .LeftFront = linearSpeed(report.LeftFront, MotorsConfig.LeftFront),
-	    .LeftBehind = linearSpeed(report.LeftBehind, MotorsConfig.LeftBehind),
-	    .RightFront = linearSpeed(report.RightFront, MotorsConfig.RightFront),
-	    .RightBehind = linearSpeed(report.RightBehind, MotorsConfig.RightBehind),
-	};
+	WheelSpeeds wheel{};
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		wheel[position] = linearSpeed(report[position], MotorConfigs[position]);
+	}
 
 	// 逆解算
+	using enum MotorPosition;
 	return {
 	    .Speed =
 	        {
 	            .X =
-	                {(wheel.LeftBehind.Value + wheel.RightFront.Value - wheel.LeftFront.Value -
-					  wheel.RightBehind.Value) /
+	                {(wheel[LeftBehind].Value + wheel[RightFront].Value - wheel[LeftFront].Value -
+					  wheel[RightBehind].Value) /
 					 4.0f},
 	            .Y =
-	                {(wheel.LeftFront.Value + wheel.LeftBehind.Value + wheel.RightFront.Value +
-					  wheel.RightBehind.Value) /
+	                {(wheel[LeftFront].Value + wheel[LeftBehind].Value + wheel[RightFront].Value +
+					  wheel[RightBehind].Value) /
 					 4.0f},
 	        },
 	    .Cycle = {
-	        (wheel.RightFront.Value + wheel.RightBehind.Value - wheel.LeftFront.Value - wheel.LeftBehind.Value) /
+	        (wheel[RightFront].Value + wheel[RightBehind].Value - wheel[LeftFront].Value - wheel[LeftBehind].Value) /
 	        (4.0f * ChassisConfig.ChassisRadius.Value * RADIANS_PER_DEGREE)
 	    },
 	};
@@ -249,17 +230,18 @@ models::ChassisCmd Module::Impl::CurrentSpeedSolve(const MotorReport& report) co
  * @brief 麦轮解算
  * @note 单位：米/秒
  */
-Module::Impl::WheelSpeed Module::Impl::MecSolve(const breeze::models::ChassisCmd& target) const
+Module::Impl::WheelSpeeds Module::Impl::MecSolve(const breeze::models::ChassisCmd& target) const
 {
 	const float vx = target.Speed.X.Value;
 	const float vy = target.Speed.Y.Value;
 	const float cycle = target.Cycle.Value * RADIANS_PER_DEGREE * ChassisConfig.ChassisRadius.Value;
-	return {
-	    .LeftFront = {-vx + vy - cycle},
-	    .LeftBehind = {vx + vy - cycle},
-	    .RightFront = {vx + vy + cycle},
-	    .RightBehind = {-vx + vy + cycle},
-	};
+	using enum MotorPosition;
+	WheelSpeeds wheel{};
+	wheel[LeftFront] = {-vx + vy - cycle};
+	wheel[LeftBehind] = {vx + vy - cycle};
+	wheel[RightFront] = {vx + vy + cycle};
+	wheel[RightBehind] = {-vx + vy + cycle};
+	return wheel;
 }
 
 /**
@@ -271,39 +253,38 @@ Module::Impl::WheelSpeed Module::Impl::MecSolve(const breeze::models::ChassisCmd
 void Module::Impl::OutputUpdate(const breeze::models::ChassisCmd& target, const models::Workstate& workState)
 {
 	// 拉取底盘电机反馈
-	MotorReport report{};
-	ChassisModule.LeftFrontReport(report.LeftFront);
-	ChassisModule.LeftBehindReport(report.LeftBehind);
-	ChassisModule.RightFrontReport(report.RightFront);
-	ChassisModule.RightBehindReport(report.RightBehind);
+	MotorReports report{};
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		ChassisModule.ReportPorts[position](report[position]);
+	}
 
 	// 麦轮解算
-	const WheelSpeed wheelTarget = MecSolve(target);
+	const WheelSpeeds wheelTarget = MecSolve(target);
 
 	// 将四轮目标线速度换算为 rpm
 	const float rpmPerMeter = SECONDS_PER_MINUTE / (2.0f * std::numbers::pi_v<float> * ChassisConfig.WheelRadius.Value);
 
 	const auto speedError = [rpmPerMeter](
-	                            models::Meter<float> targetSpeed, const breeze::models::MotorReport& feedback,
+	                            models::Meter<float> targetSpeed, const breeze::models::MotorReport& report,
 	                            const WheelConfig& config
 	                        ) {
 		// 目标统一到驱动接口方向后，与对应轮子的输出轴反馈直接相减
 		const float targetRpm = targetSpeed.Value * rpmPerMeter * DirectionScale(config.Direction);
-		return models::Rpm<float>{targetRpm - feedback.Speed.Value};
+		return models::Rpm<float>{targetRpm - report.Speed.Value};
 	};
 
 	// 计算电机转速误差
-	const MotorRpmError error{
-	    .LeftFront = speedError(wheelTarget.LeftFront, report.LeftFront, MotorsConfig.LeftFront),
-	    .LeftBehind = speedError(wheelTarget.LeftBehind, report.LeftBehind, MotorsConfig.LeftBehind),
-	    .RightFront = speedError(wheelTarget.RightFront, report.RightFront, MotorsConfig.RightFront),
-	    .RightBehind = speedError(wheelTarget.RightBehind, report.RightBehind, MotorsConfig.RightBehind),
-	};
+	MotorRpmErrors error{};
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		error[position] = speedError(wheelTarget[position], report[position], MotorConfigs[position]);
+	}
 
-	MotorOutput output{}; // 初始化为0
+	MotorOutputs output{}; // 初始化为0
 	if (workState == models::Workstate::Offline)
 	{
-		Reset();
+		ChassisModule.Reset();
 	}
 	else if (workState == models::Workstate::Online)
 	{
@@ -315,13 +296,13 @@ void Module::Impl::OutputUpdate(const breeze::models::ChassisCmd& target, const 
 	const breeze::models::ChassisCmd speed = CurrentSpeedSolve(report);
 
 	// 推送底盘当前速度
-	ChassisModule.CurrentSpeed(speed);
+	ChassisModule.CurrentSpeedPort(speed);
 
 	// 推送电机输出扭矩
-	ChassisModule.LeftFrontTorque(models::MotorControl{output.LeftFront});
-	ChassisModule.LeftBehindTorque(models::MotorControl{output.LeftBehind});
-	ChassisModule.RightFrontTorque(models::MotorControl{output.RightFront});
-	ChassisModule.RightBehindTorque(models::MotorControl{output.RightBehind});
+	for (const auto position : MOTOR_POSITIONS)
+	{
+		ChassisModule.ControlPorts[position](models::MotorControl{output[position]});
+	}
 }
 
 #pragma endregion

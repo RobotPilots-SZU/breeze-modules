@@ -12,37 +12,46 @@
 
 #include "breeze/models/control.hpp"
 #include "breeze/models/device.hpp"
+#include "breeze/models/utils.hpp"
 #include "config.hpp"
+#include <etl/array.h>
 #include <ramen.hpp>
 
 namespace breeze::chassis::servo
 {
 #pragma region config
 
-// TODO 后续改成枚举
 /**
- * @brief 轮毂电机配置
+ * @brief 底盘电机位置
  *
  */
-struct WheelMotorConfig
+enum class MotorPosition : std::uint8_t
 {
-	WheelConfig LeftFront;   // 左前
-	WheelConfig LeftBehind;  // 左后
-	WheelConfig RightFront;  // 右前
-	WheelConfig RightBehind; // 右后
+	LeftFront,   // 左前
+	LeftBehind,  // 左后
+	RightFront,  // 右前
+	RightBehind, // 右后
 };
 
+constexpr auto MOTOR_POSITIONS = []() {
+	using enum MotorPosition;
+
+	return etl::array{
+	    LeftFront,
+	    LeftBehind,
+	    RightFront,
+	    RightBehind,
+	};
+}();
+
 /**
- * @brief 舵向电机配置
+ * @brief 底盘电机配置
  *
  */
-struct SteeringMotorConfig
-{
-	SteeringConfig LeftFront;   // 左前
-	SteeringConfig LeftBehind;  // 左后
-	SteeringConfig RightFront;  // 右前
-	SteeringConfig RightBehind; // 右后
-};
+// 轮毂电机配置
+using WheelMotorConfig = models::IndexedEnumArray<MotorPosition, WheelConfig, MOTOR_POSITIONS>;
+// 舵向电机配置
+using SteeringMotorConfig = models::IndexedEnumArray<MotorPosition, SteeringConfig, MOTOR_POSITIONS>;
 
 /**
  * @brief 舵轮底盘配置
