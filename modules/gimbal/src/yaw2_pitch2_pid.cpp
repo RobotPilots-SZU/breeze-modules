@@ -166,7 +166,7 @@ struct Yaw2Pitch2PidModule::Impl
 		    YawZero.HeadZero.Value, headYawFeedback.Angle.Value, headYawFeedback.Speed.Value * 6.0F, delta);
 
 		const auto bodyyaw = BodyYawControllers.Mechanical.Update(
-		    YawZero.BodyZero.Value, bodyYawFeedback.Angle.Value, bodyYawFeedback.Speed.Value * 6.0F, delta);
+		    target.Yaw.Value, bodyYawFeedback.Angle.Value, bodyYawFeedback.Speed.Value * 6.0F, delta);
 
 		const auto headpitch = HeadPitchControllers.Mechanical.Update(
 		    target.Pitch.Value, headPitchFeedback.Angle.Value, headPitchFeedback.Speed.Value * 6.0F, delta);
@@ -198,7 +198,7 @@ struct Yaw2Pitch2PidModule::Impl
 			target.Yaw.Value, headImu.Yaw.Value, headImu.YawRate.Value, delta);
 
 		const auto headpitch = HeadPitchControllers.Hole.Update(
-		    bodyImu.Roll.Value, headImu.Pitch.Value, headImu.PitchRate.Value, delta);
+		    target.Pitch.Value, headPitchFeedback.Angle.Value, headPitchFeedback.Speed.Value * 6.0F, delta);
 
 		const auto bodypitch = BodyPitchControllers.Mechanical.Update(
 		    BodyPitchZero.DownPitch.Value, bodyPitchFeedback.Angle.Value, bodyPitchFeedback.Speed.Value * 6.0F, delta);
