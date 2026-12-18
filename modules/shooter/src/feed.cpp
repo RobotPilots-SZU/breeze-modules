@@ -115,36 +115,43 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 
 	case FeedState::Running:
+	case FeedState::SingleShoot:
 		if (feedback.Stuck)
 		{
 			nextState = FeedState::Stuck;
+			break;
 		}
-		else if (singleRequested && IsPositionReached(feedback.Angle))
+		if (_controlInfo.HasSingleTarget)
 		{
-			_controlInfo.TargetPosition = StepPosition(_controlInfo.TargetPosition, PositionSelection::Next);
+			// 按相邻反馈的实际位移扣减剩余行程, 快速连点跨过半圈也不走反向短弧.
+			const float error = _controlInfo.TargetPosition - feedback.Angle;
+			_controlInfo.SingleError += std::remainder(error - _controlInfo.SingleError, 360.0f);
+		}
+		if (singleRequested)
+		{
+			if (!_controlInfo.HasSingleTarget)
+			{
+				_controlInfo.SingleError = CalculatePositionError(feedback.Angle);
+				_controlInfo.HasSingleTarget = true;
+			}
+			const float previous = _controlInfo.TargetPosition;
+			_controlInfo.TargetPosition = StepPosition(previous, PositionSelection::Next);
+			const int sign = DirectionSign();
+			_controlInfo.SingleError += sign * WrapAngle((_controlInfo.TargetPosition - previous) * sign);
+			_controlInfo.ShootElapsedSeconds = 0.0f;
 			nextState = FeedState::SingleShoot;
+		}
+		else if (_info.State == FeedState::SingleShoot)
+		{
+			_controlInfo.ShootElapsedSeconds += dtSeconds;
+			if (_controlInfo.ShootElapsedSeconds >= static_cast<float>(shoot.ShootTimeOut) * 0.001f)
+			{
+				nextState = FeedState::Running;
+			}
 		}
 		else if (command.Command == FeedCommand::Repeat)
 		{
 			nextState = FeedState::RepeatShoot;
-		}
-		break;
-
-	case FeedState::SingleShoot:
-		// 已开始的单发继续完成, 不被 Hold 或 Repeat 中断。
-		_controlInfo.ShootElapsedSeconds += dtSeconds;
-		if (feedback.Stuck)
-		{
-			nextState = FeedState::Stuck;
-		}
-		else if (IsPositionReached(feedback.Angle))
-		{
-			nextState = FeedState::Running;
-		}
-		else if (_controlInfo.ShootElapsedSeconds >= static_cast<float>(shoot.ShootTimeOut) * 0.001f)
-		{
-			_controlInfo.TargetPosition = feedback.Angle;
-			nextState = FeedState::Running;
 		}
 		break;
 
@@ -206,17 +213,24 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 	}
 
-	// 仅在状态变化时清除控制历史, 保留本周期选定的目标位置。
 	if (nextState == _info.State)
 	{
 		return;
 	}
 
-	_positionPid.Reset();
-	_positionSpeedPid.Reset();
-	_speedPid.Reset();
+	// 单发超时只切换到待命, 同一目标的串级位置控制保持连续。
+	if (_info.State != FeedState::SingleShoot || nextState != FeedState::Running)
+	{
+		_positionPid.Reset();
+		_positionSpeedPid.Reset();
+		_speedPid.Reset();
+	}
 	_controlInfo.RecoveryElapsedSeconds = 0.0f;
 	_controlInfo.ShootElapsedSeconds = 0.0f;
+	if (nextState == FeedState::Stuck || nextState == FeedState::RepeatShoot)
+	{
+		_controlInfo.HasSingleTarget = false;
+	}
 	_info.State = nextState;
 }
 
@@ -239,7 +253,9 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 	}
 	else
 	{
-		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtSeconds, _positionPid);
+		const float error =
+		    _controlInfo.HasSingleTarget ? _controlInfo.SingleError : CalculatePositionError(feedback.Angle);
+		targetSpeed = UpdatePid(_config.PositionPid, error, dtSeconds, _positionPid);
 	}
 
 	const bool speedControl = _info.State == FeedState::Init || _info.State == FeedState::RepeatShoot;

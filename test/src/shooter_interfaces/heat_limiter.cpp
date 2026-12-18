@@ -133,8 +133,7 @@ ZTEST(shooter_heat, test_rejected_single_is_not_replayed)
 		f.Update();
 		zassert_equal(f.shooter.GetFeedStatus().State, FeedState::SingleShoot);
 		f.input.Feed.Angle = 90.0f;
-		f.Update();
-		f.Update();
+		f.shooter.Update(f.input, 1.0f);
 		zassert_equal(f.shooter.GetFeedStatus().State, FeedState::Running);
 	}
 }
@@ -202,7 +201,7 @@ ZTEST(shooter_heat, test_heat_limit_does_not_interrupt_started_single)
 	f.Update();
 	zassert_equal(f.shooter.GetFeedStatus().State, FeedState::SingleShoot);
 	f.input.Feed.Angle = 90.0f;
-	f.Update();
+	f.shooter.Update(f.input, 1.0f);
 	zassert_equal(f.shooter.GetFeedStatus().State, FeedState::Running);
 }
 
@@ -309,7 +308,60 @@ ZTEST(shooter_heat, test_heat_limit_recovers_continuous_firing)
 	zassert_equal(f.shooter.GetFeedOutput(), 180.0f);
 }
 
-ZTEST(shooter_heat, test_single_during_alignment_is_discarded)
+ZTEST(shooter_heat, test_stuck_preempts_next_single)
+{
+	Fixture f;
+	f.input.Command = Intent::Once;
+	f.Update();
+	f.input.Command = Intent::Idle;
+	f.Update();
+	f.input.Feed.Stuck = true;
+	f.input.Command = Intent::Once;
+	f.Update();
+	zassert_equal(f.shooter.GetFeedStatus().State, FeedState::Stuck);
+	zassert_equal(f.shooter.GetFeedOutput(), 0.0f);
+}
+
+ZTEST(shooter_heat, test_single_steps_from_last_target_despite_overshoot)
+{
+	auto config = Config(heatConfig);
+	config.FeedConf.PositionPid.Kp = 1.0f;
+	config.FeedConf.PositionSpeedPid.Kp = 1.0f;
+	config.FeedConf.Shoot.PositionTolerance = 0.5f;
+	Shooter<2> shooter(config);
+	ShooterInput<2> input{
+	    .Command = Intent::Idle,
+	    .HeatLimit = {200},
+	    .AllowShootCount = {10},
+	    .FricTargetSpeeds = {100.0f, 100.0f},
+	    .FricFeedbacks = {{{.Speed = 100.0f}, {.Speed = 100.0f}}},
+	};
+	auto update = [&](Intent intent, float angle) {
+		input.Command = intent;
+		input.Feed.Angle = angle;
+		shooter.Update(input, 0.001f);
+	};
+	update(Intent::Idle, 0.0f);
+	update(Intent::Once, 0.0f);
+	update(Intent::Idle, 90.0f);
+	input.CurrentHeat.Value = 180;
+	update(Intent::Once, 90.0f);
+	input.CurrentHeat.Value = 0;
+	update(Intent::Once, 90.0f);
+	zassert_equal(shooter.GetFeedOutput(), 0.0f);
+	update(Intent::Idle, 93.31f);
+	shooter.Update(input, 1.0f);
+	zassert_equal(shooter.GetFeedStatus().State, FeedState::Running);
+	zassert_within(shooter.GetFeedOutput(), -3.31f, 0.001f);
+	update(Intent::Idle, 93.31f);
+	zassert_within(shooter.GetFeedOutput(), -3.31f, 0.001f);
+	update(Intent::Once, 93.31f);
+	zassert_within(shooter.GetFeedOutput(), 86.69f, 0.001f);
+	update(Intent::Once, 93.31f);
+	zassert_within(shooter.GetFeedOutput(), 86.69f, 0.001f);
+}
+
+ZTEST(shooter_heat, test_single_advances_from_alignment_target_across_turns)
 {
 	constexpr float forwardPositions[]{0.0f, 120.0f, 240.0f};
 	constexpr float reversePositions[]{0.0f, 240.0f, 120.0f};
@@ -355,19 +407,22 @@ ZTEST(shooter_heat, test_single_during_alignment_is_discarded)
 			zassert_equal(shooter.GetFeedOutput(), sign * 110.0f);
 			input.Command = Intent::Once;
 			update();
-			zassert_equal(shooter.GetFeedStatus().State, FeedState::Running);
-			zassert_equal(shooter.GetFeedOutput(), sign * 110.0f);
+			zassert_equal(shooter.GetFeedStatus().State, FeedState::SingleShoot);
+			zassert_equal(shooter.GetFeedOutput(), sign * 230.0f);
 			input.Feed.Angle = direction == MotorDirection::Forward ? 120.0f : 240.0f;
 			update();
-			update();
-			zassert_equal(shooter.GetFeedStatus().State, FeedState::Running);
-			zassert_equal(shooter.GetFeedOutput(), 0.0f);
+			zassert_equal(shooter.GetFeedOutput(), sign * 120.0f);
 			input.Command = Intent::Idle;
 			update();
 			input.Command = Intent::Once;
 			update();
-			zassert_equal(shooter.GetFeedStatus().State, FeedState::SingleShoot);
+			zassert_equal(shooter.GetFeedOutput(), sign * 240.0f);
+			input.Feed.Angle = direction == MotorDirection::Forward ? 240.0f : 120.0f;
+			update();
 			zassert_equal(shooter.GetFeedOutput(), sign * 120.0f);
+			input.Feed.Angle = 0.0f;
+			update();
+			zassert_equal(shooter.GetFeedOutput(), 0.0f);
 		}
 	}
 }
