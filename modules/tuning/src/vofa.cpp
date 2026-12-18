@@ -3,10 +3,12 @@
 #include "service.hpp"
 #include "transport.hpp"
 
+#include <array>
 #include <bit>
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <zephyr/kernel.h>
 
 namespace breeze::tuning::detail
@@ -20,7 +22,6 @@ constexpr std::size_t STACK_SIZE = CONFIG_BREEZE_MODULE_TUNING_VOFA_STACK_SIZE;
 
 struct InspectChannel
 {
-	const char* InstanceName = nullptr;
 	ResolvedTarget Target{};
 };
 
@@ -28,8 +29,7 @@ K_MUTEX_DEFINE(inspectMutex);
 K_SEM_DEFINE(inspectWakeup, 0, 1);
 
 bool inspectActive = false;
-std::size_t channelCount = 0;
-std::array<InspectChannel, MAX_CHANNELS> channels{};
+std::array<std::optional<InspectChannel>, MAX_CHANNELS> slots{};
 
 class MutexGuard
 {
@@ -57,17 +57,32 @@ void SenderThread(void*, void*, void*)
 			std::size_t count = 0;
 			{
 				MutexGuard lock(&inspectMutex);
-				if (!inspectActive || channelCount == 0)
+				if (!inspectActive)
 				{
 					break;
 				}
-				count = channelCount;
+				std::optional<std::size_t> maxChannel;
+				for (std::size_t i = 0; i < MAX_CHANNELS; ++i)
+				{
+					if (slots[i].has_value())
+					{
+						maxChannel = i;
+					}
+				}
+				if (!maxChannel)
+				{
+					break;
+				}
+				count = *maxChannel + 1;
 				for (std::size_t i = 0; i < count; ++i)
 				{
 					float v = 0.0F;
-					if (!ReadAsFloat(channels[i].Target, v))
+					if (slots[i].has_value())
 					{
-						v = 0.0F;
+						if (!ReadAsFloat(slots[i]->Target, v))
+						{
+							v = 0.0F;
+						}
 					}
 					values[i] = v;
 				}
@@ -88,12 +103,10 @@ void SenderThread(void*, void*, void*)
 	}
 }
 
-// NOLINTNEXTLINE
 K_THREAD_DEFINE(tuning_vofa, STACK_SIZE, SenderThread, nullptr, nullptr, nullptr, K_LOWEST_APPLICATION_THREAD_PRIO, 0, 0);
 
 } // namespace
 
-//NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name)
 std::size_t EncodeJustFloat(std::span<const float> channelValues, std::span<std::uint8_t> outBytes)
 {
 	static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -111,86 +124,76 @@ std::size_t EncodeJustFloat(std::span<const float> channelValues, std::span<std:
 	return required;
 }
 
-int StartInspect(std::span<const std::string_view> targets)
+int SetInspectEnabled(bool enabled)
 {
-	if (targets.empty() || targets.size() > MAX_CHANNELS)
+	if (enabled)
 	{
-		return -EINVAL;
-	}
-
-	auto* transport = GetTransport();
-	if (!transport)
-	{
-		return -ENODEV;
-	}
-	if (!transport->Init())
-	{
-		return -EIO;
-	}
-
-	std::array<InspectChannel, MAX_CHANNELS> next{};
-	for (std::size_t i = 0; i < targets.size(); ++i)
-	{
-		const auto dot = targets[i].find('.');
-		if (dot == std::string_view::npos || dot == 0 || dot + 1 >= targets[i].size())
+		auto* transport = GetTransport();
+		if (!transport)
 		{
-			return -EINVAL;
+			return -ENODEV;
 		}
-		models::InstanceDescriptor inst{};
-		if (!FindInstance(targets[i].substr(0, dot), inst))
+		if (!transport->Init())
 		{
-			return -ENOENT;
+			return -EIO;
 		}
-		ResolvedTarget resolved{};
-		const int rc = ResolveTarget(targets[i], resolved);
-		if (rc != 0)
-		{
-			return rc;
-		}
-		next[i] = {
-		    .InstanceName = inst.Name,
-		    .Target = resolved,
-		};
 	}
 
 	{
 		MutexGuard lock(&inspectMutex);
-		for (std::size_t i = 0; i < targets.size(); ++i)
-		{
-			channels[i] = next[i];
-		}
-		channelCount = targets.size();
-		inspectActive = true;
+		inspectActive = enabled;
 	}
-	k_sem_give(&inspectWakeup);
+	if (enabled)
+	{
+		k_sem_give(&inspectWakeup);
+	}
 	return 0;
 }
 
-void StopInspect()
+int BindInspectChannel(std::size_t channel, std::string_view target)
 {
-	MutexGuard lock(&inspectMutex);
-	inspectActive = false;
-	channelCount = 0;
-}
-
-void GetInspectStatus(InspectStatus& out)
-{
-	out = {};
-	out.PeriodMs = PERIOD_MS;
-	if (const auto* transport = GetTransport())
+	if (channel >= MAX_CHANNELS)
 	{
-		out.TransportName = transport->Name();
+		return -EINVAL;
 	}
 
-	MutexGuard lock(&inspectMutex);
-	out.Active = inspectActive;
-	out.ChannelCount = channelCount;
-	for (std::size_t i = 0; i < channelCount; ++i)
+	ResolvedTarget resolved{};
+	const int rc = ResolveTarget(target, resolved);
+	if (rc != 0)
 	{
-		out.Channels[i] = {
-		    .InstanceName = channels[i].InstanceName,
-		    .PropertyName = channels[i].Target.Prop ? channels[i].Target.Prop->Name : nullptr,
-		};
+		return rc;
+	}
+
+	bool wake = false;
+	{
+		MutexGuard lock(&inspectMutex);
+		slots[channel] = InspectChannel{.Target = resolved};
+		wake = inspectActive;
+	}
+	if (wake)
+	{
+		k_sem_give(&inspectWakeup);
+	}
+	return 0;
+}
+
+int UnbindInspectChannel(std::size_t channel)
+{
+	if (channel >= MAX_CHANNELS)
+	{
+		return -EINVAL;
+	}
+	MutexGuard lock(&inspectMutex);
+	slots[channel].reset();
+	return 0;
+}
+
+void ClearInspectChannels()
+{
+	MutexGuard lock(&inspectMutex);
+	for (auto& slot : slots)
+	{
+		slot.reset();
 	}
 }
 

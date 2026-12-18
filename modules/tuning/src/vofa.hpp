@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -10,38 +9,26 @@
 namespace breeze::tuning::detail
 {
 
-struct InspectChannelInfo
-{
-	const char* InstanceName = nullptr;
-	const char* PropertyName = nullptr;
-};
-
-struct InspectStatus
-{
-	bool Active = false;
-	const char* TransportName = "none";
-	std::uint32_t PeriodMs = 0;
-	std::size_t ChannelCount = 0;
 #ifdef CONFIG_BREEZE_MODULE_TUNING_VOFA
-	std::array<InspectChannelInfo, CONFIG_BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS> Channels{};
-#endif
-};
-
-#ifdef CONFIG_BREEZE_MODULE_TUNING_VOFA
-int StartInspect(std::span<const std::string_view> targets);
-void StopInspect();
-void GetInspectStatus(InspectStatus& out);
+int SetInspectEnabled(bool enabled);
+int BindInspectChannel(std::size_t channel, std::string_view target);
+int UnbindInspectChannel(std::size_t channel);
+void ClearInspectChannels();
 std::size_t EncodeJustFloat(std::span<const float> channels, std::span<std::uint8_t> outBytes);
 #else
-inline int StartInspect(std::span<const std::string_view>)
+inline int SetInspectEnabled(bool)
 {
 	return -ENOTSUP;
 }
-inline void StopInspect() {}
-inline void GetInspectStatus(InspectStatus& out)
+inline int BindInspectChannel(std::size_t, std::string_view)
 {
-	out = {};
+	return -ENOTSUP;
 }
+inline int UnbindInspectChannel(std::size_t)
+{
+	return -ENOTSUP;
+}
+inline void ClearInspectChannels() {}
 #endif
 
 } // namespace breeze::tuning::detail

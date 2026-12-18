@@ -212,6 +212,22 @@ ZTEST(tuning, encode_justfloat_frame)
 	zassert_equal(bytes[11], 0x7FU);
 }
 
+ZTEST(tuning, inspect_channel_slots)
+{
+	zassert_true(EnsureRegistered(), "registration failed");
+
+	zassert_equal(breeze::tuning::detail::BindInspectChannel(0, "test_subj.gain"), 0);
+	zassert_equal(breeze::tuning::detail::BindInspectChannel(2, "test_direct.fval"), 0);
+	zassert_equal(
+	    breeze::tuning::detail::BindInspectChannel(CONFIG_BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS, "test_subj.gain"),
+	    -EINVAL
+	);
+	zassert_equal(breeze::tuning::detail::BindInspectChannel(1, "test_subj.missing"), -ENOENT);
+	zassert_equal(breeze::tuning::detail::UnbindInspectChannel(0), 0);
+	zassert_equal(breeze::tuning::detail::UnbindInspectChannel(CONFIG_BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS), -EINVAL);
+	breeze::tuning::detail::ClearInspectChannels();
+}
+
 ZTEST_SUITE(tuning, NULL, NULL, NULL, NULL, NULL);
 
 // NOLINTEND(readability-magic-numbers)
