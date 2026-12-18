@@ -15,6 +15,7 @@
 #include "shooter.hpp"
 
 #include <atomic>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <zephyr/kernel.h>
@@ -56,6 +57,9 @@ struct Module<FricCount>::Impl
 		const std::uint32_t now = k_cycle_get_32();
 		if (!TimeInitialized)
 		{
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+			assert(module.In.ShotSpeed.linked());
+#endif
 			LastCycle = now;
 			TimeInitialized = true;
 			return;
@@ -131,6 +135,11 @@ Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_seq
          .CurrentHeat = [](const breeze::models::Heat&) {},
          .HeatLimit = [](const breeze::models::Heat&) {},
          .AllowShootCount = [](const breeze::models::AmmoCount&) {},
+#endif
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+         .ShotSpeed = [this](const breeze::models::BulletSpeed& speed) { _impl->Controller.RecordShot(speed); },
+#else
+         .ShotSpeed = [](const breeze::models::BulletSpeed&) {},
 #endif
          }
 {

@@ -23,9 +23,22 @@ constexpr ShootHeatLimitConfig heatConfig{
     .NoShootHeatValue = 20,
 };
 
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+constexpr ShootSpeedAdaptConfig speedConfig{
+    .IdealSpeedMin = 24.0f,
+    .IdealSpeedMax = 24.5f,
+    .OverSpeedThreshold = 25.0f,
+};
+#endif
+
 ShooterConfig<2> Config(const ShootHeatLimitConfig& heat)
 {
-	ShooterConfig<2> config{.HeatLimitConf = heat};
+	ShooterConfig<2> config{
+	    .HeatLimitConf = heat,
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	    .SpeedAdaptConf = speedConfig,
+#endif
+	};
 	for (auto& fric : config.FricConf)
 	{
 		fric.Direction = MotorDirection::Forward;

@@ -14,6 +14,9 @@
 
 #include "feed.hpp"
 #include "fric.hpp"
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+#include "speed_adapter.hpp"
+#endif
 #include "state.hpp"
 #include <breeze/models/control.hpp>
 #include <breeze/models/game.hpp>
@@ -86,6 +89,10 @@ public:
 	 */
 	void Update(const ShooterInput<FricCount>& input, float dtSeconds);
 
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	void RecordShot(breeze::models::BulletSpeed speed) { _speedAdapter.RecordShot(speed); }
+#endif
+
 	/**
 	 * @brief 读取拨盘状态
 	 *
@@ -150,6 +157,9 @@ private:
 
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 	HeatLimiter _heatLimiter; ///< 先于电机控制对象构造, Update 内先更新限制再控制拨盘
+#endif
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	SpeedAdapter _speedAdapter; ///< 独立于机械动作状态, 休眠和停轮保留
 #endif
 	const float _fricReverseSpeed; ///< 整组清堵反转速度大小(rpm)
 	ShooterControlInfo _controlInfo{};

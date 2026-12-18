@@ -15,11 +15,12 @@ config BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 	  Shooter updates the limiter before calculating feeder commands.
 
 config BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
-	bool "Shooter speed adaptation interface"
+	bool "Shooter projectile speed adaptation"
 	depends on BREEZE_MODULE_SHOOTER && CPP
 	help
-	  Exposes the independent projectile speed adaptation dataflow interface.
-	  Speed correction algorithms are not implemented yet.
+	  Requires adaptation settings in ShooterConfig.SpeedAdaptConf and a linked
+	  In.ShotSpeed port. Records the last ten shots. The wheel speed offset
+	  stays at zero until a correction algorithm is supplied.
 
 if BREEZE_MODULE_SHOOTER
 

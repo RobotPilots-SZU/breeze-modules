@@ -28,6 +28,9 @@ Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf, std::index_seq
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
       _heatLimiter(conf.HeatLimitConf),
 #endif
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+      _speedAdapter(conf.SpeedAdaptConf),
+#endif
       _fricReverseSpeed(conf.FricReverseSpeed),
       _fric{{Fric(conf.FricConf[Indices])...}},
       _feed(conf.FeedConf)
@@ -58,7 +61,12 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	const float feedTargetSpeed = input.FeedTargetSpeed;
 #endif
 
-	UpdateFric(input.FricFeedbacks, input.FricTargetSpeeds, dtSeconds);
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	const auto fricTargetSpeeds = _speedAdapter.Apply(input.FricTargetSpeeds);
+#else
+	const auto& fricTargetSpeeds = input.FricTargetSpeeds;
+#endif
+	UpdateFric(input.FricFeedbacks, fricTargetSpeeds, dtSeconds);
 	const bool fricReady =
 	    std::all_of(_fric.begin(), _fric.end(), [](const Fric& fric) { return fric.GetStatus().Ready; });
 	FeedCmd command{};
