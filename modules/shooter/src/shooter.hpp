@@ -83,9 +83,9 @@ public:
 	 * @param input 本周期完整输入
 	 * @param dtSeconds 控制周期(s)
 	 * @note Sleep 立即中止动作并卸力; 其它命令唤醒, 准备完成后才接收拨弹请求.
-	 *       热量或弹量不足、Init、忙碌或未到速时收到的单发边沿均不缓存; 保持 Once 不重复发射.
+	 *       单发期间可再次接收 Once 边沿; 未通过热量、弹量、摩擦轮或状态检查的请求不缓存.
 	 *       Continuosly 且拨盘目标速度大于零时连发; Idle、未到速或摩擦轮清堵时下发 Hold.
-	 *       Hold 下已开始的单发或拨盘清堵继续完成; 拨盘目标速度为零不禁止单发.
+	 *       保持 Once 不重复发射; Hold 下已开始的单发或清堵继续执行; 拨盘目标速度为零不禁止单发.
 	 */
 	void Update(const ShooterInput<FricCount>& input, float dtSeconds);
 

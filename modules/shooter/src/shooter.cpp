@@ -72,7 +72,8 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	FeedCmd command{};
 	if (_controlInfo.State == ShootState::Running && fricReady && allowShoot)
 	{
-		if (singleRequested && _feed.GetStatus().State == FeedState::Running)
+		if (singleRequested && (_feed.GetStatus().State == FeedState::Running ||
+		                        _feed.GetStatus().State == FeedState::SingleShoot))
 		{
 			command.Command = FeedCommand::Single;
 		}

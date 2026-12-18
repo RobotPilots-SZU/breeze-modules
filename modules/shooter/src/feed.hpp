@@ -27,7 +27,7 @@ namespace breeze::shooter
 enum class FeedCommand : std::uint8_t
 {
 	Hold,   ///< 位置环待命; 已开始的单发继续完成
-	Single, ///< 仅 Running 状态下进入该指令时触发一次位置环拨弹
+	Single, ///< 每次指令上升沿从上一目标推进一个弹位
 	Repeat  ///< 速度环连续拨弹
 };
 
@@ -77,8 +77,8 @@ public:
 	 *       ShootState::Sleep 立即中止; 相对模式每次唤醒按 Position 中的 Reset 配置复位, 堵转或超时后结束.
 	 *       复位后位置环保持并建立弹位基准; 连发结束后对齐拨弹方向的前方第一个弹位.
 	 *       绝对模式不机械复位, 唤醒对齐最近弹位; 单发及清堵按表选择前后弹位, 支持跨圈.
-	 *       单发到位或 ShootTimeOut 后结束; 超时保持当前位置.
-	 *       仅 Running 且位置到位时接收单发边沿, 其它情况不缓存单发指令.
+	 *       单发按上次目标递推, ShootTimeOut 后返回 Running 并继续位置环保持.
+	 *       Running 和 SingleShoot 均可接收单发边沿, 不等待到位.
 	 */
 	void Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**
@@ -159,6 +159,8 @@ private:
 		float RecoveryElapsedSeconds{};             ///< 当前复位或清堵阶段已持续时间(s)
 		float PositionOrigin{};                     ///< 复位基准角度 [0, 360), 电机原始极性
 		float TargetPosition{};                     ///< 正常拨弹或清堵的当前目标 [0, 360), 电机原始极性
+		bool HasSingleTarget{};                     ///< 持有单发目标, 超时后保留至下次单发
+		float SingleError{};                        ///< 未完成的有符号行程(度), 可超过一圈
 		float ShootElapsedSeconds{};                ///< 单发已持续时间(s)
 		std::uint8_t RetryCount{};                  ///< 本轮清堵中重载再次堵转的次数
 	};
