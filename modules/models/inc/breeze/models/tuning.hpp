@@ -33,32 +33,56 @@ enum class PropertyOperation : std::uint8_t
 	Set ///< 写入
 };
 
+enum class PropertyAccess : std::uint8_t
+{
+	Callback, ///< 通过 Operation 回调读写
+	Direct    ///< 通过 Address 裸指针直接读写内存
+};
+
+enum class LockType : std::uint8_t
+{
+	None,
+	Mutex,   ///< Zephyr k_mutex*
+	Spinlock ///< Zephyr k_spinlock*
+};
+
 /**
  * @brief 属性声明(类型擦除)
- * 
+ *
  */
 struct PropertyDescriptor
 {
 	const char* Name;
 	PropertyType Type;
-	/**
-	 * @brief 读写操作.
-	 * @param value 接受读写的类型, 读取会将结果放在value, 写入会将value结果写入目标
-	 * @param inst 绑定的实例指针
-	 * @return 操作是否支持
-	 * 
-	 */
-	bool(*Operation)(void* value, void* instance, PropertyOperation operation);
+	PropertyAccess Access = PropertyAccess::Callback;
+	bool ReadOnly = false;
+	union
+	{
+		/**
+		 * @brief 读写操作.
+		 * @param value 接受读写的类型, 读取会将结果放在value, 写入会将value结果写入目标
+		 * @param instance 绑定的实例指针
+		 * @param operation 读取或写入
+		 * @return 操作是否支持
+		 *
+		 */
+		bool (*Operation)(void* value, void* instance, PropertyOperation operation);
+		///< 直接内存访问地址 (当 Access == PropertyAccess::Direct 时有效)
+		void* Address;
+	};
 };
 
 /**
  * @brief 实例声明(类型擦除)
- * 
+ *
  */
-struct InstanceDescriptor {
+struct InstanceDescriptor
+{
 	const char* Name;
 	void* Instance;
 	std::span<const PropertyDescriptor> Props;
+	void* Lock = nullptr;
+	LockType LockKind = LockType::None;
 };
 
-}
+} // namespace breeze::models

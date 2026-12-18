@@ -6,6 +6,7 @@ zephyr_library_named(breeze_module_tuning)
 zephyr_library_sources(src/service.cpp)
 zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_TUNING_VOFA src/vofa.cpp)
 zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_TUNING_RTT src/rtt.cpp)
+zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_TUNING_SHELL src/shell.cpp)
 
 target_include_directories(breeze_module_tuning
 	PUBLIC
@@ -17,6 +18,12 @@ target_include_directories(breeze_module_tuning
 target_link_libraries(breeze_module_tuning
 	PUBLIC
 		breeze::module::models
+)
+
+zephyr_interface_library_named(breeze_module_tuning_internal)
+target_include_directories(breeze_module_tuning_internal
+	INTERFACE
+		"${CMAKE_CURRENT_LIST_DIR}/src"
 )
 
 add_library(breeze::module::tuning ALIAS breeze_module_tuning)

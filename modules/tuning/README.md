@@ -19,4 +19,53 @@
 提供这几种命令:
 
 - 读写参数
+- 发现参数
 - inspect参数, 实际上为打开vofa端口并绑定rtt和channel
+
+## 使用方法
+
+### Zephyr Shell
+
+读取参数
+
+```sh
+tune get <实例>.<属性>
+```
+
+写入参数
+
+```sh
+tune set <实例>.<属性> <值>
+```
+
+发现参数
+
+```sh
+# 列出所有可用示例
+tune ls
+# 列出目标实例中的所有参数
+tune ls <实例>
+```
+
+启动和关闭观测
+```sh
+# 启动
+tune ins on
+# 关闭
+tune ins off
+```
+
+在指定Channel观测属性
+
+```sh
+tune ins <Channel> <实例>.<属性>
+```
+
+移除观测
+
+```sh
+# 移除单个观测
+tune ins <Channel> -
+# 移除全部观测
+tune ins -
+```

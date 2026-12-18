@@ -10,6 +10,20 @@ menuconfig BREEZE_MODULE_TUNING
 
 if BREEZE_MODULE_TUNING
 
+config BREEZE_MODULE_TUNING_MAX_INSTANCES
+	int "Maximum number of registered tuning instances"
+	range 1 128
+	default 16
+	help
+	  Maximum number of instances that can be registered via breeze::tuning::Register.
+
+config BREEZE_MODULE_TUNING_SHELL
+	bool "Zephyr Shell frontend for tuning"
+	depends on SHELL
+	default y
+	help
+	  Enable the `tuning` shell command (list, get, set, inspect).
+
 config BREEZE_MODULE_TUNING_VOFA
 	bool "VOFA+ JustFloat telemetry protocol"
 	default y
@@ -32,6 +46,13 @@ config BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS
 	help
 	  Maximum float channels that can be bound to a single VOFA+ inspect session.
 
+config BREEZE_MODULE_TUNING_VOFA_STACK_SIZE
+	int "VOFA+ telemetry sender thread stack size"
+	range 512 8192
+	default 1536
+	help
+	  Stack size in bytes for the VOFA+ periodic telemetry thread.
+
 endif # BREEZE_MODULE_TUNING_VOFA
 
 config BREEZE_MODULE_TUNING_RTT
@@ -49,6 +70,13 @@ config BREEZE_MODULE_TUNING_RTT_CHANNEL
 	help
 	  Reserve a nonzero channel below SEGGER_RTT_MAX_NUM_UP_BUFFERS.
 	  Do not share this channel with the Shell, logging, or other RTT users.
+
+config BREEZE_MODULE_TUNING_RTT_BUFFER_SIZE
+	int "Dedicated RTT up-buffer size in bytes"
+	range 64 16384
+	default 1024
+	help
+	  Size in bytes of the SEGGER RTT up-buffer allocated for tuning telemetry.
 
 endif # BREEZE_MODULE_TUNING_RTT
 
