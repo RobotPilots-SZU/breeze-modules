@@ -1,0 +1,55 @@
+# Copyright (c) 2026 RobotPilots-SZU
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig BREEZE_MODULE_TUNING
+	bool "Tuning module"
+	depends on CPP
+	depends on SHELL
+	help
+	  Declarative parameter tuning and telemetry service on breeze.
+
+if BREEZE_MODULE_TUNING
+
+config BREEZE_MODULE_TUNING_VOFA
+	bool "VOFA+ JustFloat telemetry protocol"
+	default y
+	help
+	  Enable VOFA+ JustFloat frame encoding and inspection commands.
+
+if BREEZE_MODULE_TUNING_VOFA
+
+config BREEZE_MODULE_TUNING_VOFA_PERIOD_MS
+	int "Minimum interval between VOFA+ telemetry frames (ms)"
+	range 1 60000
+	default 5
+	help
+	  Minimum period in milliseconds between consecutive JustFloat frames.
+
+config BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS
+	int "Maximum number of JustFloat channels per frame"
+	range 1 64
+	default 16
+	help
+	  Maximum float channels that can be bound to a single VOFA+ inspect session.
+
+endif # BREEZE_MODULE_TUNING_VOFA
+
+config BREEZE_MODULE_TUNING_RTT
+	bool "SEGGER RTT transport backend"
+	depends on USE_SEGGER_RTT && SEGGER_RTT_MAX_NUM_UP_BUFFERS > 1
+	default y
+	help
+	  Use a dedicated SEGGER RTT up-buffer for tuning telemetry output.
+
+if BREEZE_MODULE_TUNING_RTT
+
+config BREEZE_MODULE_TUNING_RTT_CHANNEL
+	int "Dedicated RTT up-buffer index"
+	default 1
+	help
+	  Reserve a nonzero channel below SEGGER_RTT_MAX_NUM_UP_BUFFERS.
+	  Do not share this channel with the Shell, logging, or other RTT users.
+
+endif # BREEZE_MODULE_TUNING_RTT
+
+endif # BREEZE_MODULE_TUNING

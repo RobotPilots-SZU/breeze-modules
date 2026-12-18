@@ -18,6 +18,7 @@ rsource "modules/communicator/Kconfig"
 rsource "modules/msgpipe/Kconfig"
 rsource "modules/sensors/Kconfig"
 rsource "modules/motors/Kconfig"
+rsource "modules/tuning/Kconfig"
 # rsource "modules/gimbal/Kconfig"
 rsource "modules/shooter/Kconfig"
 
