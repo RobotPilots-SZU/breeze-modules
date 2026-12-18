@@ -27,8 +27,8 @@ namespace breeze::shooter
 enum class FeedCommand : std::uint8_t
 {
 	Hold,   ///< 位置环待命; 已开始的单发继续完成
-	Single, ///< 每次指令上升沿从上一目标推进一个弹位
-	Repeat  ///< 速度环连续拨弹
+	Single, ///< 单周期事件, 从上一目标推进一个弹位
+	Repeat  ///< 速度环连续拨弹, 零速仅暂停已开始的连发
 };
 
 /**
@@ -70,15 +70,15 @@ public:
 	 * @param command 本周期命令
 	 * @param feedback 本周期拨盘轴反馈, 角度为 [0, 360), 保留电机原始极性
 	 * @param dtSeconds 控制周期(s)
-	 * @note 堵转状态由设备层通过 feedback.Stuck 提供并解除, 本类不检测或锁存堵转.
+	 * @note 堵转状态由设备层通过 feedback.Stuck 提供并解除, 持续有效的同一次堵转只处理一次.
 	 *       堵转后自动执行角度环退弹、重载, 完成后使用最新命令.
 	 *       退弹到位或超时后重载; 重载到位后保持重载目标, 超时保持当前位置并清零重试计数.
-	 *       重载再次堵转时累计次数; 达到 RetryMaxCount 后保持本次堵转位置, 等设备层解除 Stuck 后重新接收命令.
+	 *       重载再次堵转时累计次数, 达到 RetryMaxCount 后保持当时的反馈角度, 等 Stuck 解除后重新接收命令.
 	 *       ShootState::Sleep 立即中止; 相对模式每次唤醒按 Position 中的 Reset 配置复位, 堵转或超时后结束.
 	 *       复位后位置环保持并建立弹位基准; 连发结束后对齐拨弹方向的前方第一个弹位.
-	 *       绝对模式不机械复位, 唤醒对齐最近弹位; 单发及清堵按表选择前后弹位, 支持跨圈.
-	 *       单发按上次目标递推, ShootTimeOut 后返回 Running 并继续位置环保持.
-	 *       Running 和 SingleShoot 均可接收单发边沿, 不等待到位.
+	 *       绝对模式唤醒对齐最近弹位, 超时保持当前位置; 单发及清堵按表选择前后弹位.
+	 *       Running 收到 Single 立即从上一目标推进一格. SingleShoot 到位或超时后返回 Running 并保持目标.
+	 *       单发期间忽略新指令, 不缓存; 堵转优先清堵, Sleep 立即中止.
 	 */
 	void Update(ShootState shootState, const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
 	/**
@@ -97,30 +97,31 @@ public:
 	 */
 	[[nodiscard]] float GetOutput() const { return _output; }
 
-	/**
-	 * @brief 根据本周期角度判断位置目标是否到位, 调用方结合工作状态使用
-	 *
-	 */
-	[[nodiscard]] bool IsPositionReached(float angle) const;
-
 	Feed(const Feed&) = delete;
 	Feed(Feed&&) = delete;
 	Feed& operator=(const Feed&) = delete;
 	Feed& operator=(Feed&&) = delete;
 
 private:
+	[[nodiscard]] bool IsPositionReached(float angle) const;
+
 	enum class PositionSelection : std::uint8_t
 	{
 		Previous,
+		AtOrPrevious, ///< 恰好在弹位时保留该弹位
 		Nearest,
 		Next
 	};
 
 	/**
-	 * @brief 检测指令边沿, 按当前状态设置目标并推进状态机
+	 * @brief 按当前状态处理拨盘命令并推进状态机
 	 *
 	 */
 	void UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds);
+
+	/// 从上一目标推进一个弹位, 保留未完成行程.
+	void AdvanceSingleTarget(float angle);
+
 	/**
 	 * @brief 根据当前状态执行位置环、速度环并更新力矩输出
 	 *
@@ -143,7 +144,7 @@ private:
 	 */
 	[[nodiscard]] float ForwardAlignmentPosition(float angle) const;
 	/**
-	 * @brief 计算目标与当前反馈的有符号圆周误差, 恰好 180 度时按正拨或退弹方向取符号
+	 * @brief 单发目标使用累计剩余行程, 其他目标使用最短路径误差
 	 *
 	 */
 	[[nodiscard]] float CalculatePositionError(float angle) const;
@@ -155,13 +156,12 @@ private:
 
 	struct ControlInfo
 	{
-		FeedCommand LastCommand{FeedCommand::Hold}; ///< 上一周期指令, 用于单发边沿检测
-		float RecoveryElapsedSeconds{};             ///< 当前复位或清堵阶段已持续时间(s)
+		float StateElapsedSeconds{};                ///< 当前复位、单发或清堵阶段已持续时间(s)
 		float PositionOrigin{};                     ///< 复位基准角度 [0, 360), 电机原始极性
 		float TargetPosition{};                     ///< 正常拨弹或清堵的当前目标 [0, 360), 电机原始极性
-		bool HasSingleTarget{};                     ///< 持有单发目标, 超时后保留至下次单发
-		float SingleError{};                        ///< 未完成的有符号行程(度), 可超过一圈
-		float ShootElapsedSeconds{};                ///< 单发已持续时间(s)
+		bool HasSingleTarget{};                     ///< 当前保持或执行单发目标
+		float SingleError{};                        ///< 单发剩余有符号行程(度), 可超过一圈
+		bool StuckConsumed{};                       ///< 已处理当前堵转, 信号解除后允许再次触发
 		std::uint8_t RetryCount{};                  ///< 本轮清堵中重载再次堵转的次数
 	};
 

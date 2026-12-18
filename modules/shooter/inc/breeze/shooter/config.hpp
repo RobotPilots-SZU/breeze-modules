@@ -111,10 +111,10 @@ using FeedPositionConfig = etl::variant<RelativeFeedPosition, AbsoluteFeedPositi
  */
 struct FeedShootConfig
 {
-	std::uint16_t ShootTimeOut{};              ///< 单发状态持续时间(ms), 超时返回待命并继续保持目标
+	std::uint16_t ShootTimeOut{};              ///< 单发超时时间(ms), 正值, 超时后继续保持目标
 	std::uint16_t HandleStuckReverseTimeout{}; ///< 处理堵转反转超时时间(ms)
-	std::uint16_t HandleStuckReloadTimeout{};  ///< 处理堵转复位重载超时时间(ms)
-	float PositionTolerance{};                 ///< 初始化和清堵的到位容差(度), 不限制下一次单发
+	std::uint16_t HandleStuckReloadTimeout{};  ///< 清堵重载和绝对编码唤醒对齐的超时时间(ms)
+	float PositionTolerance{};                 ///< 单发、初始化和清堵的到位容差(度), 不限制待命时接收单发
 	std::uint8_t RetryMaxCount{1};             ///< 一轮清堵允许的重载堵转次数, 取值 1~255
 };
 /**

@@ -40,8 +40,8 @@ enum class FeedState : std::uint8_t
 	Stuck,       ///< 堵转
 	Reverse,     ///< 反转
 	Reload,      ///< 退弹后正向重载
-	Init,        ///< 唤醒后速度环复位
-	SingleShoot, ///< 位置环单发
+	Init,        ///< 唤醒后相对编码机械复位或绝对编码位置对齐
+	SingleShoot, ///< 单发位置控制
 	RepeatShoot  ///< 速度环连发
 };
 

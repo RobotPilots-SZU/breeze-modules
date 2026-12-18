@@ -45,7 +45,7 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 		return;
 	}
 	const bool singleRequested = input.Command == breeze::models::FiringIntent::Once &&
-	                             _controlInfo.LastCommand != breeze::models::FiringIntent::Once;
+	                             _controlInfo.LastCommand == breeze::models::FiringIntent::Idle;
 	_controlInfo.LastCommand = input.Command;
 	if (_controlInfo.State == ShootState::Sleep)
 	{
@@ -70,22 +70,21 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	const bool fricReady =
 	    std::all_of(_fric.begin(), _fric.end(), [](const Fric& fric) { return fric.GetStatus().Ready; });
 	FeedCmd command{};
-	if (_controlInfo.State == ShootState::Running && fricReady && allowShoot)
+	if (_controlInfo.State == ShootState::Running)
 	{
-		if (singleRequested && (_feed.GetStatus().State == FeedState::Running ||
-		                        _feed.GetStatus().State == FeedState::SingleShoot))
+		if (singleRequested && fricReady && allowShoot)
 		{
 			command.Command = FeedCommand::Single;
 		}
-		else if (input.Command == breeze::models::FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
+		else if (input.Command == breeze::models::FiringIntent::Continuosly)
 		{
+			// 保留连发命令, 零速暂停时不触发弹位对齐.
 			command.Command = FeedCommand::Repeat;
-			command.TargetSpeed = feedTargetSpeed;
+			command.TargetSpeed = fricReady && allowShoot ? feedTargetSpeed : 0.0f;
 		}
 	}
 	_feed.Update(_controlInfo.State, command, input.Feed, dtSeconds);
-	if (_controlInfo.State == ShootState::Init && fricReady && _feed.GetStatus().State == FeedState::Running &&
-	    _feed.IsPositionReached(input.Feed.Angle))
+	if (_controlInfo.State == ShootState::Init && fricReady && _feed.GetStatus().State == FeedState::Running)
 	{
 		_controlInfo.State = ShootState::Running;
 	}

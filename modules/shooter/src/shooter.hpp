@@ -55,7 +55,7 @@ struct ShooterInput
 struct ShooterControlInfo
 {
 	ShootState State{ShootState::Sleep}; ///< 整机准备阶段
-	breeze::models::FiringIntent LastCommand{breeze::models::FiringIntent::Sleep}; ///< 上一周期命令, 用于单发边沿检测
+	breeze::models::FiringIntent LastCommand{breeze::models::FiringIntent::Sleep}; ///< 上一周期命令, 用于识别 Idle 到 Once
 	bool FricReversing{}; ///< 整组摩擦轮是否正在反转清堵
 	float FricReverseElapsedSeconds{}; ///< 本次摩擦轮反转已持续时间(s)
 };
@@ -83,8 +83,8 @@ public:
 	 * @param input 本周期完整输入
 	 * @param dtSeconds 控制周期(s)
 	 * @note Sleep 立即中止动作并卸力; 其它命令唤醒, 准备完成后才接收拨弹请求.
-	 *       单发期间可再次接收 Once 边沿; 未通过热量、弹量、摩擦轮或状态检查的请求不缓存.
-	 *       Continuosly 且拨盘目标速度大于零时连发; Idle、未到速或摩擦轮清堵时下发 Hold.
+	 *       仅拨盘待命时的 Idle 到 Once 触发单发; 被拒绝的请求不缓存.
+	 *       单发结束后仍有有效 Continuosly 且拨盘目标速度大于零时才连发; 摩擦轮未就绪、热量或弹量受限时以零速暂停连发.
 	 *       保持 Once 不重复发射; Hold 下已开始的单发或清堵继续执行; 拨盘目标速度为零不禁止单发.
 	 */
 	void Update(const ShooterInput<FricCount>& input, float dtSeconds);

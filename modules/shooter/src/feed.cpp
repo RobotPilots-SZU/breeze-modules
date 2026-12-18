@@ -50,8 +50,7 @@ Feed::Feed(const FeedConfig& config)
 		}
 	}
 #endif
-	assert(_config.Shoot.ShootTimeOut > 0);
-	assert(_config.Shoot.PositionTolerance >= 0);
+	assert(_config.Shoot.ShootTimeOut > 0 && _config.Shoot.PositionTolerance >= 0);
 	assert(
 	    _config.Shoot.HandleStuckReverseTimeout > 0 && _config.Shoot.HandleStuckReloadTimeout > 0 &&
 	    _config.Shoot.RetryMaxCount > 0
@@ -66,27 +65,24 @@ void Feed::Update(ShootState shootState, const FeedCmd& command, const FeedFeedb
 		return;
 	}
 
+	if (_controlInfo.HasSingleTarget)
+	{
+		// 只对误差变化量取余, 到位判断和位置环共用本周期的累计剩余行程.
+		const float error = _controlInfo.TargetPosition - feedback.Angle;
+		_controlInfo.SingleError += std::remainder(error - _controlInfo.SingleError, 360.0f);
+	}
 	UpdateState(command, feedback, dtSeconds);
 	UpdateOutput(command, feedback, dtSeconds);
 }
 
 void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds)
 {
-	const bool singleRequested =
-	    command.Command == FeedCommand::Single && _controlInfo.LastCommand != FeedCommand::Single;
-	// 每周期消费边沿, 非待命状态收到的单发不缓存。
-	_controlInfo.LastCommand = command.Command;
 	const auto& shoot = _config.Shoot;
-	// 达到上限后保持目标位置, 等设备层解除堵转再接收拨弹请求。
-	if (_controlInfo.RetryCount >= shoot.RetryMaxCount)
-	{
-		if (feedback.Stuck)
-		{
-			return;
-		}
-		_controlInfo.RetryCount = 0;
-	}
 	auto nextState = _info.State;
+	if (!feedback.Stuck)
+	{
+		_controlInfo.StuckConsumed = false;
+	}
 
 	switch (_info.State)
 	{
@@ -98,66 +94,77 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		else
 		{
 			_controlInfo.TargetPosition = SelectAbsolutePosition(feedback.Angle, PositionSelection::Nearest);
-			nextState = FeedState::Running;
+			nextState = IsPositionReached(feedback.Angle) ? FeedState::Running : FeedState::Init;
 		}
 		break;
 
 	case FeedState::Init:
-		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
-		if (feedback.Stuck ||
-		    _controlInfo.RecoveryElapsedSeconds >=
-		        static_cast<float>(etl::get<RelativeFeedPosition>(_config.Position).Reset.ResetTimeOut) * 0.001f)
+		_controlInfo.StateElapsedSeconds += dtSeconds;
+		if (const auto* relative = etl::get_if<RelativeFeedPosition>(&_config.Position))
 		{
-			_controlInfo.PositionOrigin = feedback.Angle;
+			if (feedback.Stuck || _controlInfo.StateElapsedSeconds >= relative->Reset.ResetTimeOut * 0.001f)
+			{
+				_controlInfo.StuckConsumed = feedback.Stuck;
+				_controlInfo.PositionOrigin = feedback.Angle;
+				_controlInfo.TargetPosition = feedback.Angle;
+				nextState = FeedState::Running;
+			}
+		}
+		else if (feedback.Stuck)
+		{
+			nextState = FeedState::Stuck;
+		}
+		else if (IsPositionReached(feedback.Angle))
+		{
+			nextState = FeedState::Running;
+		}
+		else if (_controlInfo.StateElapsedSeconds >= shoot.HandleStuckReloadTimeout * 0.001f)
+		{
 			_controlInfo.TargetPosition = feedback.Angle;
 			nextState = FeedState::Running;
 		}
 		break;
 
 	case FeedState::Running:
+		if (feedback.Stuck)
+		{
+			if (!_controlInfo.StuckConsumed)
+			{
+				nextState = FeedState::Stuck;
+			}
+		}
+		else if (command.Command == FeedCommand::Single)
+		{
+			AdvanceSingleTarget(feedback.Angle);
+			nextState = FeedState::SingleShoot;
+		}
+		else if (command.Command == FeedCommand::Repeat && command.TargetSpeed > 0.0f)
+		{
+			nextState = FeedState::RepeatShoot;
+		}
+		break;
+
 	case FeedState::SingleShoot:
+		_controlInfo.StateElapsedSeconds += dtSeconds;
 		if (feedback.Stuck)
 		{
 			nextState = FeedState::Stuck;
-			break;
 		}
-		if (_controlInfo.HasSingleTarget)
+		else if (IsPositionReached(feedback.Angle) ||
+		         _controlInfo.StateElapsedSeconds >= static_cast<float>(shoot.ShootTimeOut) * 0.001f)
 		{
-			// 按相邻反馈的实际位移扣减剩余行程, 快速连点跨过半圈也不走反向短弧.
-			const float error = _controlInfo.TargetPosition - feedback.Angle;
-			_controlInfo.SingleError += std::remainder(error - _controlInfo.SingleError, 360.0f);
-		}
-		if (singleRequested)
-		{
-			if (!_controlInfo.HasSingleTarget)
-			{
-				_controlInfo.SingleError = CalculatePositionError(feedback.Angle);
-				_controlInfo.HasSingleTarget = true;
-			}
-			const float previous = _controlInfo.TargetPosition;
-			_controlInfo.TargetPosition = StepPosition(previous, PositionSelection::Next);
-			const int sign = DirectionSign();
-			_controlInfo.SingleError += sign * WrapAngle((_controlInfo.TargetPosition - previous) * sign);
-			_controlInfo.ShootElapsedSeconds = 0.0f;
-			nextState = FeedState::SingleShoot;
-		}
-		else if (_info.State == FeedState::SingleShoot)
-		{
-			_controlInfo.ShootElapsedSeconds += dtSeconds;
-			if (_controlInfo.ShootElapsedSeconds >= static_cast<float>(shoot.ShootTimeOut) * 0.001f)
-			{
-				nextState = FeedState::Running;
-			}
-		}
-		else if (command.Command == FeedCommand::Repeat)
-		{
-			nextState = FeedState::RepeatShoot;
+			nextState = FeedState::Running;
 		}
 		break;
 
 	case FeedState::RepeatShoot:
 		if (feedback.Stuck)
 		{
+			// 连发没有位置目标, 绝对编码以堵转时最后经过的弹位为重载目标.
+			if (etl::holds_alternative<AbsoluteFeedPosition>(_config.Position))
+			{
+				_controlInfo.TargetPosition = SelectAbsolutePosition(feedback.Angle, PositionSelection::AtOrPrevious);
+			}
 			nextState = FeedState::Stuck;
 		}
 		else if (command.Command != FeedCommand::Repeat)
@@ -168,29 +175,36 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		break;
 
 	case FeedState::Stuck:
-		// 从实际卡住的位置退弹, 不沿用未完成的拨弹目标。
-		_controlInfo.TargetPosition = StepPosition(feedback.Angle, PositionSelection::Previous);
+	{
+		// 相对编码从实际位置退一格, 绝对编码选择重载目标的前一格.
+		const bool relative = etl::holds_alternative<RelativeFeedPosition>(_config.Position);
+		const float reference = relative ? feedback.Angle : _controlInfo.TargetPosition;
+		_controlInfo.TargetPosition = StepPosition(reference, PositionSelection::Previous);
 		nextState = FeedState::Reverse;
 		break;
+	}
 
 	case FeedState::Reverse:
-		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
+		_controlInfo.StateElapsedSeconds += dtSeconds;
 		if (IsPositionReached(feedback.Angle) ||
-		    _controlInfo.RecoveryElapsedSeconds >= static_cast<float>(shoot.HandleStuckReverseTimeout) * 0.001f)
+		    _controlInfo.StateElapsedSeconds >= static_cast<float>(shoot.HandleStuckReverseTimeout) * 0.001f)
 		{
-			// 重载以退弹目标为基准, 退弹超时也保留这个基准。
 			_controlInfo.TargetPosition = StepPosition(_controlInfo.TargetPosition, PositionSelection::Next);
+			// 退弹结束时仍有效的堵转不能算作重载失败.
+			_controlInfo.StuckConsumed = feedback.Stuck;
 			nextState = FeedState::Reload;
 		}
 		break;
 
 	case FeedState::Reload:
-		_controlInfo.RecoveryElapsedSeconds += dtSeconds;
-		if (feedback.Stuck)
+		_controlInfo.StateElapsedSeconds += dtSeconds;
+		if (feedback.Stuck && !_controlInfo.StuckConsumed)
 		{
 			++_controlInfo.RetryCount;
 			if (_controlInfo.RetryCount >= shoot.RetryMaxCount)
 			{
+				_controlInfo.StuckConsumed = true;
+				_controlInfo.RetryCount = 0;
 				_controlInfo.TargetPosition = feedback.Angle;
 				nextState = FeedState::Running;
 			}
@@ -204,7 +218,7 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 			_controlInfo.RetryCount = 0;
 			nextState = FeedState::Running;
 		}
-		else if (_controlInfo.RecoveryElapsedSeconds >= static_cast<float>(shoot.HandleStuckReloadTimeout) * 0.001f)
+		else if (_controlInfo.StateElapsedSeconds >= static_cast<float>(shoot.HandleStuckReloadTimeout) * 0.001f)
 		{
 			_controlInfo.RetryCount = 0;
 			_controlInfo.TargetPosition = feedback.Angle;
@@ -218,20 +232,32 @@ void Feed::UpdateState(const FeedCmd& command, const FeedFeedback& feedback, flo
 		return;
 	}
 
-	// 单发超时只切换到待命, 同一目标的串级位置控制保持连续。
-	if (_info.State != FeedState::SingleShoot || nextState != FeedState::Running)
+	// 单发与待命之间切换时保留行程和 PID 历史.
+	const bool keepPositionControl =
+	    (_info.State == FeedState::Running && nextState == FeedState::SingleShoot) ||
+	    (_info.State == FeedState::SingleShoot && nextState == FeedState::Running);
+	if (!keepPositionControl)
 	{
 		_positionPid.Reset();
 		_positionSpeedPid.Reset();
 		_speedPid.Reset();
-	}
-	_controlInfo.RecoveryElapsedSeconds = 0.0f;
-	_controlInfo.ShootElapsedSeconds = 0.0f;
-	if (nextState == FeedState::Stuck || nextState == FeedState::RepeatShoot)
-	{
 		_controlInfo.HasSingleTarget = false;
 	}
+	_controlInfo.StateElapsedSeconds = 0.0f;
 	_info.State = nextState;
+}
+
+void Feed::AdvanceSingleTarget(float angle)
+{
+	if (!_controlInfo.HasSingleTarget)
+	{
+		_controlInfo.SingleError = CalculatePositionError(angle);
+		_controlInfo.HasSingleTarget = true;
+	}
+	const float previous = _controlInfo.TargetPosition;
+	_controlInfo.TargetPosition = StepPosition(previous, PositionSelection::Next);
+	const int sign = DirectionSign();
+	_controlInfo.SingleError += sign * WrapAngle((_controlInfo.TargetPosition - previous) * sign);
 }
 
 void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, float dtSeconds)
@@ -242,10 +268,12 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 		return;
 	}
 
+	const auto* relative = etl::get_if<RelativeFeedPosition>(&_config.Position);
+	const bool resetting = _info.State == FeedState::Init && relative;
 	float targetSpeed{};
-	if (_info.State == FeedState::Init)
+	if (resetting)
 	{
-		targetSpeed = etl::get<RelativeFeedPosition>(_config.Position).Reset.ResetSpeed * DirectionSign();
+		targetSpeed = relative->Reset.ResetSpeed * DirectionSign();
 	}
 	else if (_info.State == FeedState::RepeatShoot)
 	{
@@ -253,12 +281,10 @@ void Feed::UpdateOutput(const FeedCmd& command, const FeedFeedback& feedback, fl
 	}
 	else
 	{
-		const float error =
-		    _controlInfo.HasSingleTarget ? _controlInfo.SingleError : CalculatePositionError(feedback.Angle);
-		targetSpeed = UpdatePid(_config.PositionPid, error, dtSeconds, _positionPid);
+		targetSpeed = UpdatePid(_config.PositionPid, CalculatePositionError(feedback.Angle), dtSeconds, _positionPid);
 	}
 
-	const bool speedControl = _info.State == FeedState::Init || _info.State == FeedState::RepeatShoot;
+	const bool speedControl = resetting || _info.State == FeedState::RepeatShoot;
 	const auto& speedConfig = speedControl ? _config.SpeedPid : _config.PositionSpeedPid;
 	auto& speedPid = speedControl ? _speedPid : _positionSpeedPid;
 	_output = UpdatePid(speedConfig, targetSpeed - feedback.Speed, dtSeconds, speedPid);
@@ -284,7 +310,8 @@ float Feed::SelectAbsolutePosition(float angle, PositionSelection selection) con
 	{
 		index = (index + 1) % positions.size();
 	}
-	else if (selection == PositionSelection::Previous && forwardError >= 0.0f)
+	else if ((selection == PositionSelection::Previous && forwardError >= 0.0f) ||
+	         (selection == PositionSelection::AtOrPrevious && forwardError > 0.0f))
 	{
 		index = (index + positions.size() - 1) % positions.size();
 	}
@@ -315,6 +342,10 @@ float Feed::ForwardAlignmentPosition(float angle) const
 
 float Feed::CalculatePositionError(float angle) const
 {
+	if (_controlInfo.HasSingleTarget)
+	{
+		return _controlInfo.SingleError;
+	}
 	float error = _controlInfo.TargetPosition - angle;
 	if (error > 360.0f / 2.0f)
 	{
