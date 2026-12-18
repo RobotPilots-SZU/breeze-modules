@@ -6,8 +6,7 @@ config BREEZE_MODULE_SERIAL
 	depends on CPP
 	depends on MULTITHREADING
 	depends on SERIAL
-	select RING_BUFFER
 	help
-	  UART Async, interrupt/FIFO and polling reception with assigned executors,
+	  UART Async, interrupt/FIFO and polling reception with application work queues,
 	  bounded receive rings and RAMEN outputs. Each instance borrows its driver
-	  buffers and byte ring from application-provided RxBuffers and RxStorage.
+	  buffers and byte ring from application-provided Storage.

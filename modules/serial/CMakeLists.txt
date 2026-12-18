@@ -4,7 +4,6 @@
 zephyr_library_named(breeze_module_serial)
 
 zephyr_library_sources(
-	"src/executor.cpp"
 	"src/module.cpp"
 )
 
