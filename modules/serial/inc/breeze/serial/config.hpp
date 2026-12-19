@@ -45,7 +45,7 @@ struct Config
 	std::size_t RxQueueSize = 512;
 	/// 单线程提交，发送队列空间不足时整批丢弃。
 	std::size_t TxQueueSize = 512;
-	/// 回调注册或接收故障后的重试间隔，单位 ms。
+	/// 接收故障后的重试间隔，单位 ms。
 	std::uint32_t RxRetryIntervalMs = 100;
 
 	// Async

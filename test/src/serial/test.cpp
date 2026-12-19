@@ -386,6 +386,7 @@ ZTEST(serial, async_tx_waits_for_completion)
 	zassert_equal(output.Bytes(), 2);
 	SerialTestCompleteTx(dev);
 	output.ExpectBytes(bytes);
+	zassert_equal(SerialTestCallbackCount(dev), 1);
 }
 
 template <Mode Rx, Mode Tx>
@@ -396,6 +397,7 @@ void MixedLoopback(unsigned index)
 	output.Reset();
 	port.OutReceive >> output.Receive;
 	port.Start();
+	zassert_equal(SerialTestCallbackCount(SerialTestDevice(index)), 1);
 	std::array<std::uint8_t, 75> bytes{};
 	std::iota(bytes.begin(), bytes.end(), 1);
 	port.InSend(bytes);
@@ -431,6 +433,8 @@ ZTEST(serial, tx_coexists_with_irq_and_polling)
 	harness->Extra.Reset();
 	poll.InSend(second);
 	harness->Extra.ExpectBytes(second);
+	zassert_equal(SerialTestCallbackCount(SerialTestDevice(3)), 1);
+	zassert_equal(SerialTestCallbackCount(SerialTestDevice(4)), 0);
 }
 
 ZTEST(serial, receives_offsets_and_reuses_released_buffers)
@@ -986,21 +990,56 @@ ZTEST(serial, startup_recovers_from_dma_enable_failure)
 ZTEST(serial, startup_retries_busy_callback_registration)
 {
 	const auto* dev = SerialTestDevice(18);
-	static Module<
-	    {.Dir = Direction::Rx,
-	     .RxMode = Mode::Async,
-	     .RxQueueSize = 32,
-	     .RxRetryIntervalMs = RETRY_INTERVAL_MS,
-	     .RxBufferSize = 32,
-	     .DoubleBuffer = false}>
-	    receiver{*dev};
-	SerialTestSetFaults(dev, {.CallbackError = -EBUSY});
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}> receiver{*dev};
+	SerialTestSetFaults(dev, {.CallbackError = -EBUSY, .CallbackFailures = 2});
 	receiver.Start();
-	zassert_false(SerialTestCallbackRegistered(dev));
-	SerialTestSetFaults(dev, {});
-	zassert_ok(SerialTestWaitEnabled(dev));
+	zassert_equal(SerialTestCallbackCount(dev), 3);
 	zassert_true(SerialTestCallbackRegistered(dev));
 	zassert_equal(SerialTestEnableCount(dev), 1);
+}
+
+ZTEST(serial, failed_async_rx_registration_keeps_polling_tx)
+{
+	const auto* dev = SerialTestDevice(27);
+	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Async, .TxMode = Mode::Polling}> port{*dev};
+	SerialTestSetFaults(dev, {.CallbackError = -EAGAIN, .CallbackFailures = 4});
+	port.Start();
+	zassert_equal(SerialTestCallbackCount(dev), 3);
+	zassert_equal(SerialTestEnableCount(dev), 0);
+	const std::uint8_t bytes[] = {42};
+	port.InSend(bytes);
+	k_sleep(K_MSEC(10));
+	std::uint8_t byte{};
+	zassert_ok(uart_poll_in(dev, &byte));
+	zassert_equal(byte, 42);
+}
+
+ZTEST(serial, permanent_tx_registration_error_keeps_polling_rx)
+{
+	const auto* dev = SerialTestDevice(28);
+	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Polling, .TxMode = Mode::Async}> port{*dev};
+	port.OutReceive >> harness->Extra.Receive;
+	SerialTestSetFaults(dev, {.CallbackError = -ENOTSUP, .CallbackFailures = 1});
+	port.Start();
+	zassert_equal(SerialTestCallbackCount(dev), 1);
+	const std::uint8_t bytes[] = {42};
+	port.InSend(bytes);
+	SerialTestFifoFeed(dev, bytes, 1, false);
+	harness->Extra.ExpectBytes(bytes);
+	zassert_equal(SerialTestCallbackCount(dev), 1);
+}
+
+ZTEST(serial, tx_only_registers_at_start)
+{
+	const auto* dev = SerialTestDevice(29);
+	static Module<{.Dir = Direction::Tx, .TxMode = Mode::Async}> port{*dev};
+	zassert_equal(SerialTestCallbackCount(dev), 0);
+	port.Start();
+	zassert_equal(SerialTestCallbackCount(dev), 1);
+	const std::uint8_t bytes[] = {42};
+	port.InSend(bytes);
+	k_sleep(K_MSEC(10));
+	zassert_equal(SerialTestCallbackCount(dev), 1);
 }
 
 ZTEST(serial, unsupported_modes_leave_reception_disabled)

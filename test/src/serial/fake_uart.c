@@ -33,6 +33,7 @@ struct FakeUart
 	uint8_t* Next;
 	size_t NextSize;
 	struct SerialTestFaults Faults;
+	atomic_t CallbackCount;
 	atomic_t EnableCount;
 	atomic_t ResponseCount;
 	atomic_t DisableCount;
@@ -82,7 +83,12 @@ static int SetCallback(const struct device* dev, uart_callback_t callback, void*
 	int result = 0;
 	K_SPINLOCK(&data->Lock)
 	{
-		result = callback != NULL ? data->Faults.CallbackError : 0;
+		atomic_inc(&data->CallbackCount);
+		if (data->Faults.CallbackFailures)
+		{
+			--data->Faults.CallbackFailures;
+			result = data->Faults.CallbackError;
+		}
 		if (result == 0)
 		{
 			data->Callback = callback;
@@ -342,6 +348,7 @@ static void IrqUpdate(const struct device* dev)
 static void IrqCallbackSet(const struct device* dev, uart_irq_callback_user_data_t callback, void* userData)
 {
 	struct FakeUart* data = dev->data;
+	atomic_inc(&data->CallbackCount);
 	data->IrqCallback = callback;
 	data->IrqUserData = userData;
 }
@@ -476,7 +483,7 @@ static DEVICE_API(uart, api) = {
 
 enum
 {
-	SerialTestPortCount = 27,
+	SerialTestPortCount = 30,
 	UnreadyPort = 10,
 };
 static struct FakeUart ports[SerialTestPortCount] = {[UnreadyPort] = {.FailInit = true}};
@@ -512,6 +519,9 @@ SERIAL_TEST_DEVICE(22);
 SERIAL_TEST_DEVICE(23);
 SERIAL_TEST_DEVICE(24);
 SERIAL_TEST_DEVICE(25);
+SERIAL_TEST_DEVICE(27);
+SERIAL_TEST_DEVICE(28);
+SERIAL_TEST_DEVICE(29);
 
 static DEVICE_API(uart, unsupportedApi) = {.poll_in = PollIn};
 DEVICE_DEFINE(
@@ -549,7 +559,8 @@ const struct device* SerialTestDevice(size_t index)
 	    DEVICE_GET(serial_test_12), DEVICE_GET(serial_test_13), DEVICE_GET(serial_test_14), DEVICE_GET(serial_test_15),
 	    DEVICE_GET(serial_test_16), DEVICE_GET(serial_test_17), DEVICE_GET(serial_test_18), DEVICE_GET(serial_test_19),
 	    DEVICE_GET(serial_test_20), DEVICE_GET(serial_test_21), DEVICE_GET(serial_test_22), DEVICE_GET(serial_test_23),
-	    DEVICE_GET(serial_test_24), DEVICE_GET(serial_test_25), DEVICE_GET(serial_test_26),
+	    DEVICE_GET(serial_test_24), DEVICE_GET(serial_test_25), DEVICE_GET(serial_test_26), DEVICE_GET(serial_test_27),
+	    DEVICE_GET(serial_test_28), DEVICE_GET(serial_test_29),
 	};
 	return devices[index];
 }
@@ -592,6 +603,12 @@ void SerialTestFeed(const struct device* dev, const uint8_t* bytes, size_t lengt
 void SerialTestFeedThread(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset)
 {
 	Feed(dev, bytes, length, offset, false);
+}
+
+int SerialTestCallbackCount(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	return atomic_get(&data->CallbackCount);
 }
 
 bool SerialTestCallbackRegistered(const struct device* dev)

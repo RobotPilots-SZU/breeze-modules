@@ -1,5 +1,5 @@
 /**
- * @file module.cpp
+ * @file receiver.cpp
  * @brief 在串口专用工作队列交付 UART 接收数据。
  * @version 0.1
  *
@@ -10,7 +10,7 @@
  */
 #include <algorithm>
 #include <atomic>
-#include <breeze/serial/module.hpp>
+#include <breeze/serial/detail/receiver.hpp>
 #include <cerrno>
 #include <memory>
 #include <new>
@@ -21,26 +21,6 @@
 #include <zephyr/logging/log.h>
 
 #include "worker.hpp"
-
-// DEVICE_API_GET 在断言开启时引用全局链接符号，需在全局命名空间展开。
-static bool CanReceive(const device* uart, const breeze::serial::Config& config)
-{
-	using breeze::serial::Mode;
-	const auto* api = DEVICE_API_GET(uart, uart);
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
-	if (config.RxMode == Mode::Interrupt)
-	{
-		return api->irq_callback_set && api->irq_rx_enable && api->irq_rx_disable && api->irq_rx_ready && api->fifo_read;
-	}
-#endif
-#ifdef CONFIG_UART_ASYNC_API
-	if (config.RxMode == Mode::Async)
-	{
-		return api->callback_set && api->rx_enable && api->rx_disable && (!config.DoubleBuffer || api->rx_buf_rsp);
-	}
-#endif
-	return config.RxMode == Mode::Polling && api->poll_in;
-}
 
 namespace breeze::serial
 {
@@ -74,7 +54,6 @@ struct Receiver::Impl
 	const Config* const settings;
 	etl::icircular_buffer<std::uint8_t>* const ring;
 	std::uint8_t* const buffers[2];
-	Callbacks* const callbacks;
 	static constexpr std::size_t POLL_CHUNK = 32, IRQ_CHUNK = 64;
 	const std::size_t bufferSize =
 	    settings->RxMode == Mode::Async
@@ -351,39 +330,11 @@ struct Receiver::Impl
 		}
 	}
 
-	void Start()
-	{
-		__ASSERT_NO_MSG(!k_is_in_isr());
-		if (!device_is_ready(uart))
-		{
-			Fail("device not ready", -ENODEV);
-			return;
-		}
-		if (!CanReceive(uart, *settings))
-		{
-			Fail("RX unavailable", -ENOTSUP);
-			return;
-		}
-		RunRx();
-	}
-
 	void RunRx()
 	{
 		if (settings->RxMode == Mode::Polling)
 		{
 			Poll();
-			return;
-		}
-		if (const int rc = callbacks->Register(uart, settings->RxMode))
-		{
-			if (rc == -EAGAIN || rc == -EBUSY)
-			{
-				ScheduleRx(K_MSEC(settings->RxRetryIntervalMs));
-			}
-			else
-			{
-				Fail("register callback", rc);
-			}
 			return;
 		}
 		if (settings->RxMode == Mode::Interrupt)
@@ -491,7 +442,7 @@ Receiver::Receiver(
     std::uint8_t* second,
     Callbacks& callbacks
 )
-    : _impl(*::new (_storage) Impl{&output, &uart, &settings, &queue, {first, second}, &callbacks})
+    : _impl(*::new (_storage) Impl{&output, &uart, &settings, &queue, {first, second}})
 {
 	static_assert(std::is_standard_layout_v<Impl>);
 	static_assert(sizeof(Impl) <= sizeof(_storage));
@@ -504,6 +455,6 @@ Receiver::Receiver(
 }
 
 Receiver::~Receiver() { std::destroy_at(&_impl); }
-void Receiver::Start() { _impl.Start(); }
+void Receiver::Start() { _impl.RunRx(); }
 } // namespace detail
 } // namespace breeze::serial

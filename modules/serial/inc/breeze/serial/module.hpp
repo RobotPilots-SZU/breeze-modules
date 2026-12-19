@@ -21,6 +21,7 @@ namespace breeze::serial
 {
 /// 每个 UART 使用一个常驻实例。按方向指定 RxMode 和 TxMode。
 /// 所有模式均须在应用线程连接端口后调用一次 Start()。启动前提交的数据直接丢弃。
+/// 回调注册遇忙最多尝试 3 次，间隔 10 ms。失败不影响独立的 Polling 方向。
 /// 同一设备不能混用 Async 和 Interrupt。Polling 可与任一模式搭配。
 /// Async 收发须使用 DMA 可达内存，STM32H7 开启 D-cache 时可用 static __nocache。
 /// @code
@@ -30,7 +31,7 @@ namespace breeze::serial
 /// port.Start();
 /// port.InSend(bytes);
 /// @endcode
-template <Config C = Config{}>
+template <Config C>
 class Module
 {
 	static_assert(
@@ -54,14 +55,21 @@ public:
 	ramen::Pusher<etl::span<const std::uint8_t>> OutReceive{};
 
 	explicit Module(const device& uart)
-	    : _receiver(uart, OutReceive, _storage, _callbacks)
+	    : _callbacks{uart},
+	      _receiver(uart, OutReceive, _storage, _callbacks)
 	{}
 
 	/// 连接输出后在应用线程调用一次。可恢复故障自动重试，永久故障记录日志并停收。
-	void Start() { _receiver.Start(); }
+	void Start()
+	{
+		if (_callbacks.Start(C).Rx)
+		{
+			_receiver.Start();
+		}
+	}
 
 private:
-	detail::Callbacks _callbacks{};
+	detail::Callbacks _callbacks;
 	detail::Storage<C> _storage{};
 	detail::Receiver _receiver;
 };
@@ -80,13 +88,20 @@ public:
 	ramen::Pushable<etl::span<const std::uint8_t>> InSend{[this](const auto& bytes) { _transmitter.Send(bytes); }};
 
 	explicit Module(const device& uart)
-	    : _transmitter(uart, _callbacks)
+	    : _callbacks{uart},
+	      _transmitter(uart, _callbacks)
 	{}
 
-	void Start() { _transmitter.Start(); }
+	void Start()
+	{
+		if (_callbacks.Start(C).Tx)
+		{
+			_transmitter.Start();
+		}
+	}
 
 private:
-	detail::Callbacks _callbacks{};
+	detail::Callbacks _callbacks;
 	detail::Transmitter<C> _transmitter;
 };
 
@@ -111,18 +126,26 @@ public:
 	ramen::Pushable<etl::span<const std::uint8_t>> InSend{[this](const auto& bytes) { _transmitter.Send(bytes); }};
 
 	explicit Module(const device& uart)
-	    : _receiver(uart, OutReceive, _storage, _callbacks),
+	    : _callbacks{uart},
+	      _receiver(uart, OutReceive, _storage, _callbacks),
 	      _transmitter(uart, _callbacks)
 	{}
 
 	void Start()
 	{
-		_transmitter.Start();
-		_receiver.Start();
+		const auto ready = _callbacks.Start(C);
+		if (ready.Tx)
+		{
+			_transmitter.Start();
+		}
+		if (ready.Rx)
+		{
+			_receiver.Start();
+		}
 	}
 
 private:
-	detail::Callbacks _callbacks{};
+	detail::Callbacks _callbacks;
 	detail::Storage<C> _storage{};
 	detail::Receiver _receiver;
 	detail::Transmitter<C> _transmitter;

@@ -10,14 +10,12 @@
  */
 #pragma once
 
-#include <atomic>
 #include <breeze/serial/config.hpp>
-#include <cerrno>
 #include <zephyr/drivers/uart.h>
 
 namespace breeze::serial::detail
 {
-// 每个 UART 只有一组回调。构造时绑定两端，Start 和首次发送均可触发注册。
+// 每个 UART 只有一组回调。构造时绑定两端，仅在 Start 中注册。
 struct Callbacks
 {
 	struct Endpoint
@@ -27,32 +25,16 @@ struct Callbacks
 		uart_irq_callback_user_data_t Irq{};
 	};
 
+	struct Ready
+	{
+		bool Rx;
+		bool Tx;
+	};
+
+	const device& Uart;
 	Endpoint Rx{}, Tx{};
 
-	int Register(const device* uart, Mode mode)
-	{
-		enum : unsigned
-		{
-			Idle,
-			Registering,
-			Ready
-		};
-		if (State == Ready)
-		{
-			return 0;
-		}
-		unsigned expected = Idle;
-		if (!State.compare_exchange_strong(expected, Registering))
-		{
-			return expected == Ready ? 0 : -EAGAIN;
-		}
-		const int rc = mode == Mode::Async ? uart_callback_set(uart, OnAsync, this)
-		                                   : uart_irq_callback_user_data_set(uart, OnIrq, this);
-		State = rc ? Idle : Ready;
-		return rc;
-	}
-
-	std::atomic<unsigned> State{};
+	Ready Start(const Config& config);
 
 	static void OnAsync(const device* uart, uart_event* event, void* data)
 	{

@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <breeze/serial/detail/callbacks.hpp>
 #include <etl/queue_spsc_atomic.h>
 #include <etl/span.h>
@@ -21,7 +22,6 @@ struct TxWork
 {
 	using Queue = etl::iqueue_spsc_atomic<std::uint8_t>;
 	TxWork(const device& uart, Queue& queue, Mode mode, Callbacks& callbacks, etl::span<std::uint8_t> block);
-	void Start();
 	void Send(etl::span<const std::uint8_t> bytes);
 	void Submit(k_timeout_t delay = K_NO_WAIT);
 	void Run();
@@ -33,7 +33,6 @@ struct TxWork
 	const device* const Uart;
 	Queue* const Pending;
 	const Mode Method;
-	Callbacks* const Hooks;
 	etl::span<std::uint8_t> Block;
 	k_work_delayable Work{};
 	std::atomic<bool> Enabled{};
@@ -63,7 +62,7 @@ public:
 	    : _work(uart, _queue, C.TxMode, callbacks, _block)
 	{}
 
-	void Start() { _work.Start(); }
+	void Start() { _work.Enabled = true; }
 	void Send(etl::span<const std::uint8_t> bytes) { _work.Send(bytes); }
 };
 } // namespace breeze::serial::detail
