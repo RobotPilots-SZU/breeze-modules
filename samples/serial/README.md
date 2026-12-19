@@ -1,8 +1,13 @@
-# MC02 串口回环测试
+# MC02 串口双向收发测试
 
-在同一块 `damiao_mc02` 上连接 **UART8 TX（PE1）→ UART9 RX（PD14）**。两端均为 115200、8N1。UART8 轮询发送，UART9 通过 Serial 中断接收，每次最多交付 8 字节。
+同一块 `damiao_mc02` 上用两根跳线交叉连接，双方均为 115200、8N1。
 
-修改 `loopback.hpp` 中的 `SERIAL_TEST_REFEREE`，然后在父工作区重新编译。两种模式共用 `build/serial`，调试时也选择该目录。
+| 发送端 | 接收端 |
+| --- | --- |
+| UART8 TX（PE1） | UART9 RX（PD14） |
+| UART9 TX（PD15） | UART8 RX（PE0） |
+
+修改 `loopback.hpp` 中的测试宏，然后在父工作区重新编译。两种模式共用 `build/serial`，调试时也选择该目录。
 
 ```sh
 cd ~/breeze-workspace
@@ -10,13 +15,21 @@ source env.sh
 west build -b damiao_mc02 -d breeze-modules/build/serial breeze-modules/samples/serial
 ```
 
-- `0` 运行随机回环。每秒生成 12 个伪随机字节，跨接收片段逐字节比较。长度不符、内容不同、丢字节或串口报错均判为 FAIL。
-- `1` 运行裁判系统测试，依次发送下表六帧，逐帧比对串口字节并检查 Referee 输出。
+## 双向测试（`SERIAL_TEST_REFEREE=0`）
 
-## 随机回环
-RTT 用十六进制显示 TX、RX。Live Watch 添加 `serialWatch.tx`、`serialWatch.rx`、`serialWatch.rxLength` 和 `serialWatch.passed`。接收数组只保存前 12 字节，未收到的位置补零，实际长度以 `rxLength` 为准。
+两个串口均使用 `TxRx`。`SERIAL_TEST_ASYNC=1`（默认）使用 Async DMA，设为 `0` 使用 Interrupt。RTT 启动时显示当前模式。
 
-## 裁判系统测试
+本示例为 UART8 的 TX/RX 分配 DMAMUX1 通道 13/14，为 UART9 分配 11/12。两个实例放在 `__nocache` 区，避免 STM32H7 D-cache 影响 DMA。
+
+每秒各发 12 字节，首字节分别为 08、09，其余字节随轮次变化。程序在 50 ms 内汇总接收片段，逐方向比较长度和内容。
+
+RTT 每轮显示两行 TX、RX 和累计失败次数。两个方向都 PASS 才算本轮通过。Live Watch 展开 `serialWatch.from8`（8 → 9）和 `serialWatch.from9`（9 → 8），查看 `tx`、`rx`、`rxLength`、`passed` 和 `failures`。正常时每轮总发送和总接收各增加 24 字节。
+
+断开 PE1 → PD14 时应只有 8 → 9 失败，接回后应恢复通过，累计失败次数保留。
+
+## 裁判系统测试（`SERIAL_TEST_REFEREE=1`，固定中断模式）
+
+只需连接 UART8 TX → UART9 RX。逐帧比对串口字节并检查 Referee 输出。
 
 按《RoboMaster 2027 机甲大师高校系列赛通信协议 V1.0.0》常规链路格式组帧，序号从 0 递增，每帧计算帧头 CRC8 和整帧 CRC16。每秒发送一组，表中为第一轮的值。剩余时间每轮减 1 秒，血量减 5，功率上限加 2 W，热量加 4，10 轮后重复。
 

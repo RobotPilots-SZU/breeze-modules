@@ -1,7 +1,15 @@
-&uart8 {
-    current-speed = <115200>;
-};
+#include <zephyr/dt-bindings/dma/stm32_dma.h>
 
 &uart9 {
     current-speed = <115200>;
+    dmas = <&dmamux1 13 117 STM32_DMA_PERIPH_TX>,
+           <&dmamux1 14 116 STM32_DMA_PERIPH_RX>;
+    dma-names = "tx", "rx";
+};
+
+&uart8 {
+    current-speed = <115200>;
+    dmas = <&dmamux1 11 82 STM32_DMA_PERIPH_TX>,
+           <&dmamux1 12 81 STM32_DMA_PERIPH_RX>;
+    dma-names = "tx", "rx";
 };

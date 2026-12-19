@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// 0：随机数据回环，1：裁判系统解析。
+// 0：双向收发，1：裁判系统解析。
 #define SERIAL_TEST_REFEREE 0
+// 仅双向测试，0：Interrupt，1：Async DMA。
+#define SERIAL_TEST_ASYNC 1
 
 #include <cstdint>
 #include <etl/span.h>
@@ -10,11 +12,20 @@
 
 using Bytes = etl::span<const std::uint8_t>;
 
+#if SERIAL_TEST_REFEREE
 // 比对 UART9 的每一段输出，可选地同步转发给下游。
 bool Loopback(Bytes data, ramen::Pushable<Bytes>* sink = nullptr);
-
-#if !SERIAL_TEST_REFEREE
+#else
+void InitRaw();
 inline constexpr unsigned RawSize = 12;
+struct LinkWatch
+{
+	std::uint8_t tx[RawSize];
+	std::uint8_t rx[RawSize];
+	unsigned rxLength;
+	unsigned failures;
+	bool passed;
+};
 #endif
 
 struct alignas(32) SerialWatch
@@ -33,9 +44,8 @@ struct alignas(32) SerialWatch
 	unsigned ammo;
 	unsigned gold;
 #else
-	std::uint8_t tx[RawSize];
-	std::uint8_t rx[RawSize];
-	unsigned rxLength;
+	LinkWatch from8;
+	LinkWatch from9;
 #endif
 	unsigned txBytes;
 	unsigned rxBytes;
