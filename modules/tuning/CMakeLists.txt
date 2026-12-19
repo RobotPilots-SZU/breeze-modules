@@ -1,6 +1,8 @@
 # Copyright (c) 2026 RobotPilots-SZU
 # SPDX-License-Identifier: Apache-2.0
 
+zephyr_include_directories("${CMAKE_CURRENT_LIST_DIR}/inc")
+
 zephyr_library_named(breeze_module_tuning)
 
 zephyr_library_sources(src/service.cpp)
