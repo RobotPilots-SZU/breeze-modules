@@ -18,6 +18,8 @@ struct FakeUart
 	uart_irq_callback_user_data_t IrqCallback;
 	void* IrqUserData;
 	bool IrqEnabled;
+	bool TxEnabled;
+	struct uart_event DeferredTx;
 	bool CallbackActive;
 	bool CallbackInIsr;
 	k_tid_t CallbackThread;
@@ -333,7 +335,8 @@ static void IrqUpdate(const struct device* dev)
 {
 	struct FakeUart* data = dev->data;
 	__ASSERT(data->CallbackActive, "Serial fake: FIFO API called outside callback");
-	K_SPINLOCK(&data->Lock) { data->ReadyCached = data->IrqEnabled && !ring_buf_is_empty(&data->Fifo); }
+	// MC02 的 RX ready 直接读取硬件标志，即使本次中断来自 TX。
+	K_SPINLOCK(&data->Lock) { data->ReadyCached = !ring_buf_is_empty(&data->Fifo); }
 }
 
 static void IrqCallbackSet(const struct device* dev, uart_irq_callback_user_data_t callback, void* userData)
@@ -370,7 +373,93 @@ static void IrqDisable(const struct device* dev)
 	K_SPINLOCK(&data->Lock) { data->IrqEnabled = false; }
 }
 
+// 模拟同口回环，走已注册的实际接收路径。
+static void PollOut(const struct device* dev, unsigned char byte)
+{
+	struct FakeUart* data = dev->data;
+	if (data->Callback)
+	{
+		SerialTestFeedThread(dev, &byte, 1, 0);
+	}
+	else
+	{
+		SerialTestFifoFeed(dev, &byte, 1, false);
+	}
+}
+
+static int AsyncTx(const struct device* dev, const uint8_t* bytes, size_t length, int32_t timeout)
+{
+	ARG_UNUSED(timeout);
+	struct FakeUart* data = dev->data;
+	if (data->Faults.TxBusy)
+	{
+		--data->Faults.TxBusy;
+		return -EBUSY;
+	}
+	const bool abort = data->Faults.TxAbort;
+	data->Faults.TxAbort = false;
+	const size_t sent = abort ? length / 2 : length;
+	if (data->Buffer)
+	{
+		SerialTestFeedThread(dev, bytes, sent, 0);
+	}
+	else
+	{
+		SerialTestFifoFeed(dev, bytes, sent, false);
+	}
+	struct uart_event event = {.type = abort ? UART_TX_ABORTED : UART_TX_DONE, .data.tx = {.buf = bytes, .len = sent}};
+	if (data->Faults.DeferTx)
+	{
+		data->Faults.DeferTx = false;
+		data->DeferredTx = event;
+		return 0;
+	}
+	data->Callback(dev, &event, data->UserData);
+	return 0;
+}
+
+void SerialTestCompleteTx(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	Emit(dev, &data->DeferredTx);
+}
+
+static int TxReady(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	return data->TxEnabled;
+}
+
+static int Fill(const struct device* dev, const uint8_t* bytes, int size)
+{
+	struct FakeUart* data = dev->data;
+	__ASSERT_NO_MSG(data->CallbackActive && data->TxEnabled);
+	return ring_buf_put(&data->Fifo, bytes, MIN(size, 2));
+}
+
+static void EnableTx(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	data->TxEnabled = true;
+	while (data->TxEnabled || IrqReady(dev))
+	{
+		InvokeInterrupt(dev);
+	}
+}
+
+static void DisableTx(const struct device* dev)
+{
+	struct FakeUart* data = dev->data;
+	data->TxEnabled = false;
+}
+
 static DEVICE_API(uart, api) = {
+    .poll_out = PollOut,
+    .tx = AsyncTx,
+    .irq_tx_ready = TxReady,
+    .irq_tx_enable = EnableTx,
+    .irq_tx_disable = DisableTx,
+    .fifo_fill = Fill,
     .err_check = ErrCheck,
     .poll_in = PollIn,
     .fifo_read = FifoRead,
@@ -387,7 +476,7 @@ static DEVICE_API(uart, api) = {
 
 enum
 {
-	SerialTestPortCount = 17,
+	SerialTestPortCount = 27,
 	UnreadyPort = 10,
 };
 static struct FakeUart ports[SerialTestPortCount] = {[UnreadyPort] = {.FailInit = true}};
@@ -414,6 +503,15 @@ SERIAL_TEST_DEVICE(12);
 SERIAL_TEST_DEVICE(13);
 SERIAL_TEST_DEVICE(15);
 SERIAL_TEST_DEVICE(16);
+SERIAL_TEST_DEVICE(17);
+SERIAL_TEST_DEVICE(18);
+SERIAL_TEST_DEVICE(19);
+SERIAL_TEST_DEVICE(20);
+SERIAL_TEST_DEVICE(21);
+SERIAL_TEST_DEVICE(22);
+SERIAL_TEST_DEVICE(23);
+SERIAL_TEST_DEVICE(24);
+SERIAL_TEST_DEVICE(25);
 
 static DEVICE_API(uart, unsupportedApi) = {.poll_in = PollIn};
 DEVICE_DEFINE(
@@ -428,6 +526,20 @@ DEVICE_DEFINE(
     &unsupportedApi
 );
 
+// 支持回调注册，但缺少 irq_rx_enable、rx_buf_rsp 和 poll_in。
+static DEVICE_API(uart, partialApi) = {
+    .irq_callback_set = IrqCallbackSet,
+    .irq_rx_disable = IrqDisable,
+    .irq_rx_ready = IrqReady,
+    .fifo_read = FifoRead,
+    .callback_set = SetCallback,
+    .rx_enable = Enable,
+    .rx_disable = Disable,
+};
+DEVICE_DEFINE(
+    serial_test_26, "serial_test_26", Init, NULL, &ports[26], NULL, POST_KERNEL, CONFIG_SERIAL_INIT_PRIORITY, &partialApi
+);
+
 const struct device* SerialTestDevice(size_t index)
 {
 	static const struct device* const devices[] = {
@@ -435,7 +547,9 @@ const struct device* SerialTestDevice(size_t index)
 	    DEVICE_GET(serial_test_4),  DEVICE_GET(serial_test_5),  DEVICE_GET(serial_test_6),  DEVICE_GET(serial_test_7),
 	    DEVICE_GET(serial_test_8),  DEVICE_GET(serial_test_9),  DEVICE_GET(serial_test_10), DEVICE_GET(serial_test_11),
 	    DEVICE_GET(serial_test_12), DEVICE_GET(serial_test_13), DEVICE_GET(serial_test_14), DEVICE_GET(serial_test_15),
-	    DEVICE_GET(serial_test_16),
+	    DEVICE_GET(serial_test_16), DEVICE_GET(serial_test_17), DEVICE_GET(serial_test_18), DEVICE_GET(serial_test_19),
+	    DEVICE_GET(serial_test_20), DEVICE_GET(serial_test_21), DEVICE_GET(serial_test_22), DEVICE_GET(serial_test_23),
+	    DEVICE_GET(serial_test_24), DEVICE_GET(serial_test_25), DEVICE_GET(serial_test_26),
 	};
 	return devices[index];
 }
@@ -484,7 +598,7 @@ bool SerialTestCallbackRegistered(const struct device* dev)
 {
 	struct FakeUart* data = dev->data;
 	bool registered = false;
-	K_SPINLOCK(&data->Lock) { registered = data->Callback != NULL; }
+	K_SPINLOCK(&data->Lock) { registered = data->Callback != NULL || data->IrqCallback != NULL; }
 	return registered;
 }
 
