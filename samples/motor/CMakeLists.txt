@@ -8,7 +8,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(breeze-module-motor-sample)
 
-if(CONFIG_BREEZE_MODULE_MOTORS_DEBUG)
+if(CONFIG_BREEZE_MODULE_MOTORS_TUNING)
 	target_sources(app PRIVATE debug.cpp)
 else()
 	target_sources(app PRIVATE main.cpp)

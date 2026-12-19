@@ -3,11 +3,7 @@
 
 zephyr_library_named(breeze_module_motors)
 zephyr_library_sources(src/module.cpp src/motor_core.cpp)
-zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_MOTORS_DEBUG
-    src/debug/debug.cpp
-    src/debug/shell.cpp
-)
-zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_MOTORS_VOFA src/debug/vofa.cpp)
+zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_MOTORS_TUNING src/tuning.cpp)
 
 target_include_directories(breeze_module_motors
     PUBLIC

@@ -1,76 +1,31 @@
 # Breeze Modules - Motors
 
-电机模块接收 `MotorControl` 指令，将驱动反馈转换为 `MotorReport`。
+Breeze 电机模块, 主要功能如下:
 
-## 启用调试
+- 接收来自抽象控制语义 `MotorControl`, 以及提供反馈 `MotorReport`.
+- 自动选择控制路径, 优先使用电机驱动的速控/位控, 不支持时走软件Pid.
+- 调参功能.
 
-在应用配置中启用 Shell 和电机调试。只需要调参时可以省略 VOFA+ 配置。
+这个电机模块可以简化其他控制模块的编写, 所有电机直接认为支持速度, 位置控制写, 调试也可以更方便.
 
-```ini
-CONFIG_SHELL=y
-CONFIG_BREEZE_MODULE_MOTORS_DEBUG=y
+## 调试功能
 
-CONFIG_USE_SEGGER_RTT=y
-CONFIG_BREEZE_MODULE_MOTORS_VOFA=y
-CONFIG_BREEZE_MODULE_MOTORS_VOFA_RTT_CHANNEL=1
-CONFIG_BREEZE_MODULE_MOTORS_VOFA_PERIOD_MS=5
-```
+已接入 [tuning](/modules/tuning/README.md), 可以使用 `ls` 查看支持的属性. 调试功能可以通过`KConfig`独立开关.
 
-在构造时指定唯一名称，字符串须在实例存续期间有效。空名称不接入，重名时保留先注册的实例。
-具名调试实例通过互斥锁串行处理控制、Tick、读取和重置，只能在线程上下文中使用。
+支持关断应用层输入(ramen端口的 `InControl` ), 独立通过调参功能控制电机.
 
-```cpp
-breeze::motors::Module motor{
-    dev,
-    {.SpeedPid = speedPid, .PositionPid = positionPid, .DebugName = "left"}
-};
-```
+## 维护要求
 
-MC02 的 [调试配置](../../samples/motor/debug.conf) 可通过 `-DEXTRA_CONF_FILE=debug.conf` 加载。
-它使用 RTT 0 输出日志、RTT 1 输出 VOFA+、RTT 2 收发 Shell 命令。
-调试入口只驱动 `motor1` 的 Tick，软件双环增益初始为零，不运行默认样例的自动控制序列。
+- 接口必须人工审校, 务必做到:
+  1. 最小化
+  2. 数据流优先 (基于model和ramen端口抽象)
+  3. 易用
+- 不要替驱动背锅, 驱动不一致性和不合理设计请直接去修改驱动. 应用层只负责对接开头说的几个功能.
+- 调试功能必须最小侵入, 不要混入模块主要功能实现
 
-## Shell
+## 逻辑结构
 
-```text
-motors show left
-motors set left speed kp 0.5 ki 0.01 kd 0 ilim 10 isep 5
-motors set left position kp 2
-motors app left off
-motors control left speed 0
-motors control left position 0
-motors control left torque 0
-motors app left on
-motors vofa start left
-motors vofa stop
-```
-
-- `show` 显示构造时选定的控制路径、实际使用的软件 PID、应用输入及遥测状态。
-- `set` 一次更新一组字段，保留其余字段和当前目标，清空该环的积分和微分历史。只解析语法，不校验增益范围，不持久化。示例参数仅演示语法。
-- `control` 依次支持转速（rpm）、多圈角度（°）和扭矩（N·m）。速度指令跳过位置环。应用与 Shell 默认都可下发指令，并发时按取得实例锁的顺序处理。
-- **`app off` 不会停机。** 它只忽略后续应用控制指令，保留当前目标和 Tick。重新开启后只接收新指令。
-
-## VOFA+ JustFloat
-
-启动后一次观测一台电机，再次 `start` 可切换实例。发送线程按配置的最小间隔取最新 Tick 快照，无新快照时等待。每帧包含 13 个小端 float32 和帧尾 `00 00 80 7F`，RTT 空间不足时丢弃整帧。
-
-| 通道 | 内容 |
-| --- | --- |
-| CH0 | 系统运行时间（s） |
-| CH1 | 扭矩 0、速度 1、位置 2，无指令时为 -1 |
-| CH2 | 应用 0、Shell 1，无指令时为 -1 |
-| CH3 / CH4 | 目标 / 反馈角度（°） |
-| CH5 / CH6 | 目标 / 反馈转速（rpm） |
-| CH7 / CH8 | 目标 / 反馈扭矩（N·m） |
-| CH9 / CH10 | 温度（°C） / 在线标志 |
-| CH11 / CH12 | 反馈 / 目标有效位掩码 |
-
-目标包含已接受的外部指令，以及本次 Tick 中软件环计算并限幅后的中间目标。
-无效量填零。掩码的 bit 0、1、2 依次表示角度、转速、扭矩，反馈掩码的 bit 3 表示温度。
-
-## 维护边界
-
-- `MotorCore` 负责控制选路、驱动读写和生效的 PID 配置。每次 Tick 返回 `StepResult`，其中只包含本轮软件环输出和复位标志。
-- `Module::Impl` 负责 Ramen 接线。开启调试后，它在应用指令入口检查输入开关，应用和 Shell 都直接调用同一个 `MotorCore::OnControl`。
-- `debug::Instance` 随电机登记和注销名称，按需读取核心配置生成 `show` 快照。修改 PID 时，读取、合并和替换在同一把实例锁内完成。
-- VOFA+ 只在调试侧记录指令及来源。控制线程在快照锁下覆盖最新数据，发送线程取出副本后编码并写入 RTT。切换数据源与发送互斥，发送线程不获取电机实例锁。
+- `Module`: 模块入口. 只声明接口, 对外隐藏实现.
+- `MotorCore`: 电机模块控制实现, 主要是调驱动
+- `ControlPlan`: 初始化时用来计算控制方案的辅助函数
+- `Tuning`: 调参模块对接. 这块可以纯AI维护.

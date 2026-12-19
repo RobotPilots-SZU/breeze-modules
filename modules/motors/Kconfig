@@ -10,37 +10,14 @@ config BREEZE_MODULE_MOTORS
 
 if BREEZE_MODULE_MOTORS
 
-menuconfig BREEZE_MODULE_MOTORS_DEBUG
-	bool "Motor Shell commands and software PID tuning"
-	depends on SHELL && MULTITHREADING && CBPRINTF_COMPLETE
-	select CBPRINTF_FP_SUPPORT
+config BREEZE_MODULE_MOTORS_TUNING
+	bool "Register motor instances with the tuning framework"
+	depends on BREEZE_MODULE_TUNING && MULTITHREADING
+	default y
 	help
-	  Enable the motors command for instances with a DebugName.
-	  Named instances use a mutex and must be called from thread context.
-	  The Shell can send motor commands and change live PID gains.
+	  Register motor instances with breeze::tuning so PID gains, telemetry,
+	  and manual control commands can be accessed via the `tune` shell command
+	  and VOFA+ JustFloat inspect streams.
+	  Uses config.Name when set, otherwise falls back to dev->name.
 
-if BREEZE_MODULE_MOTORS_DEBUG
-
-config BREEZE_MODULE_MOTORS_VOFA
-	bool "VOFA+ JustFloat telemetry over RTT"
-	depends on USE_SEGGER_RTT && SEGGER_RTT_MAX_NUM_UP_BUFFERS > 1
-	help
-	  Stream one named motor at a time. Start with motors vofa start <name>.
-
-if BREEZE_MODULE_MOTORS_VOFA
-
-config BREEZE_MODULE_MOTORS_VOFA_RTT_CHANNEL
-	int "Dedicated RTT up-buffer index"
-	default 1
-	help
-	  Reserve a nonzero channel below SEGGER_RTT_MAX_NUM_UP_BUFFERS.
-	  Do not share this channel with the Shell, logging or other RTT users.
-
-config BREEZE_MODULE_MOTORS_VOFA_PERIOD_MS
-	int "Minimum interval between telemetry frames (ms)"
-	range 1 60000
-	default 5
-
-endif # BREEZE_MODULE_MOTORS_VOFA
-endif # BREEZE_MODULE_MOTORS_DEBUG
 endif # BREEZE_MODULE_MOTORS

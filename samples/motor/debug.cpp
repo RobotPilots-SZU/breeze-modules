@@ -4,7 +4,7 @@
 
 breeze::motors::Module motor{
 	DEVICE_DT_GET(DT_NODELABEL(motor2)),
-	{.SpeedPid = breeze::motors::PidConfig{}, .PositionPid = breeze::motors::PidConfig{}, .DebugName = "m1"}
+	{.SpeedPid = breeze::motors::PidConfig{}, .PositionPid = breeze::motors::PidConfig{}, .Name = "m1"}
 };
 int main()
 {

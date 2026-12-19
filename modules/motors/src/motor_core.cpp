@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <breeze/models/tuning.hpp>
 
 LOG_MODULE_REGISTER(breeze_motors);
 
