@@ -46,20 +46,20 @@ constexpr auto MOTOR_POSITIONS = []() {
 }();
 
 /**
- * @brief 底盘电机配置
+ * @brief 底盘轮毂电机配置
  *
  */
-using MotorConfig = models::IndexedEnumArray<MotorPosition, WheelConfig, MOTOR_POSITIONS>;
+using MotorConfigs = models::IndexedEnumArray<MotorPosition, MotorConfig, MOTOR_POSITIONS>;
 
 /**
- * @brief 底盘电机反馈拉取
+ * @brief 底盘轮毂电机反馈拉取
  *
  * @param models::MotorReport 电机的反馈
  */
 using MotorReportPorts = models::IndexedEnumArray<MotorPosition, ramen::Puller<models::MotorReport>, MOTOR_POSITIONS>;
 
 /**
- * @brief 推送电机输出
+ * @brief 推送轮毂电机输出
  *
  * @param models::MotorControl 底盘电机控制
  */
@@ -81,21 +81,15 @@ public:
 	 * @note 底盘初始化
 	 *
 	 * @param chassisConfig 底盘配置
-	 * @param motorConfig 底盘电机配置
+	 * @param wheelConfig 底盘轮毂电机配置
 	 */
-	Module(const Config& chassisConfig, const MotorConfig& motorConfig);
+	Module(const Config& chassisConfig, const MotorConfigs& wheelConfig);
 
 	~Module();
 	Module(const Module&) = delete;
 	Module& operator=(const Module&) = delete;
 	Module(Module&&) = delete;
 	Module& operator=(Module&&) = delete;
-
-	/**
-	 * @brief 重置底盘内部状态
-	 *
-	 */
-	void Reset();
 
 	/**
 	 * @brief 底盘控制目标值接收接口
@@ -112,17 +106,17 @@ public:
 	ramen::Pushable<> InTickPort;
 
 	/**
-	 * @brief 底盘电机反馈拉取接口
+	 * @brief 底盘轮毂电机反馈拉取接口
 	 *
 	 */
-	MotorReportPorts ReportPorts{};
+	MotorReportPorts WheelReportPorts{};
 
 	/**
-	 * @brief 推送电机输出接口
-	 * @note 全向轮底盘一般使用四个大疆电机，只支持力矩输出
+	 * @brief 推送轮毂电机输出接口。
+	 * @note 在线输出目标转速（rpm），离线输出零扭矩（0 N·m）卸力
 	 *
 	 */
-	MotorControlPorts ControlPorts{};
+	MotorControlPorts WheelControlPorts{};
 
 	/**
 	 * @brief 推送底盘当前速度接口
@@ -134,7 +128,7 @@ public:
 	ramen::Pusher<models::ChassisCmd> CurrentSpeedPort;
 
 private:
-	static constexpr int IMPL_SIZE = 384;
+	static constexpr int IMPL_SIZE = 64;
 	alignas(std::max_align_t) std::byte _storage[IMPL_SIZE];
 	struct Impl;
 	Impl& _impl;

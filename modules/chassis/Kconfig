@@ -4,8 +4,6 @@
 menuconfig BREEZE_MODULE_CHASSIS
 	bool "Chassis modules"
 	depends on STD_CPP20
-	depends on ALGO
-	depends on BLDCM
 
 if BREEZE_MODULE_CHASSIS
 

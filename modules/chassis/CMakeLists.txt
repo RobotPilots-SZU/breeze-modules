@@ -14,8 +14,6 @@ target_link_libraries(breeze_module_chassis
     PUBLIC
         breeze::module::models
         ramenx
-    PRIVATE
-        robotpilots::algorithm
 )
 
 if(CONFIG_BREEZE_MODULE_CHASSIS_UNSELECTED)
