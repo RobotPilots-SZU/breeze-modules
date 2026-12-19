@@ -1,6 +1,6 @@
 /**
  * @file module.cpp
- * @brief 在应用工作队列交付 UART 接收数据。
+ * @brief 在串口专用工作队列交付 UART 接收数据。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -13,14 +13,54 @@
 #include <breeze/serial/module.hpp>
 #include <cerrno>
 #include <memory>
+#include <new>
 #include <type_traits>
 #include <zephyr/drivers/uart.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/ring_buffer.h>
+#include <zephyr/logging/log.h>
+
+#include "worker.hpp"
+
+// DEVICE_API_GET 在断言开启时引用全局链接符号，需在全局命名空间展开。
+static bool CanReceive(const device* uart, const breeze::serial::Config& config)
+{
+	using breeze::serial::Mode;
+	const auto* api = DEVICE_API_GET(uart, uart);
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	if (config.RxMode == Mode::Interrupt)
+	{
+		return api->irq_callback_set && api->irq_rx_enable && api->irq_rx_disable && api->irq_rx_ready && api->fifo_read;
+	}
+#endif
+#ifdef CONFIG_UART_ASYNC_API
+	if (config.RxMode == Mode::Async)
+	{
+		return api->callback_set && api->rx_enable && api->rx_disable && (!config.DoubleBuffer || api->rx_buf_rsp);
+	}
+#endif
+	return config.RxMode == Mode::Polling && api->poll_in;
+}
 
 namespace breeze::serial
 {
-struct Module::Impl
+LOG_MODULE_REGISTER(breeze_serial);
+
+namespace
+{
+K_KERNEL_STACK_DEFINE(serialStack, CONFIG_SERIAL_STACK_SIZE);
+k_work_q serialQueue{};
+
+int InitQueue()
+{
+	return detail::InitWorker(serialQueue, serialStack, K_KERNEL_STACK_SIZEOF(serialStack), "serial_rx");
+}
+SYS_INIT(InitQueue, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+} // namespace
+
+namespace detail
+{
+struct Receiver::Impl
 {
 	enum class RxState : std::uint8_t
 	{
@@ -29,17 +69,22 @@ struct Module::Impl
 		Stopped,
 		Disabling,
 	};
-	Module* const owner;
-	k_work_q* const workQueue;
+	Output* const output;
 	const device* const uart;
-	const Storage storage;
-	const Config settings;
+	const Config* const settings;
+	etl::icircular_buffer<std::uint8_t>* const ring;
+	std::uint8_t* const buffers[2];
+	Callbacks* const callbacks;
 	static constexpr std::size_t POLL_CHUNK = 32, IRQ_CHUNK = 64;
-	std::size_t bufferSize = 0; // 配置无效时保持为零，Start 返回 -EINVAL。
+	const std::size_t bufferSize =
+	    settings->RxMode == Mode::Async
+	        ? settings->RxBufferSize
+	        : std::min(ring->capacity(), settings->RxMode == Mode::Polling ? POLL_CHUNK : IRQ_CHUNK);
 	bool inUse[2]{};
 	std::uint8_t enableFailures = 0;
-	std::atomic<int> Error{};
-	ring_buf Ring{};
+	std::atomic<bool> failed{};
+	std::atomic<bool> irqEnabled{};
+	bool pollWaiting = false;
 	k_spinlock Lock{};
 	k_work DeliveryWork{};
 	k_work_delayable RxWork{};
@@ -47,83 +92,38 @@ struct Module::Impl
 	bool Submitting = false;
 	bool Requested = false;
 	k_timepoint_t EnableAfter = sys_timepoint_calc(K_NO_WAIT);
-	std::atomic<std::uint32_t> Dropped{};
 
 	void Init()
 	{
-		const auto capacity = storage.Queue.size();
-		if (!capacity || capacity > RING_BUFFER_MAX_SIZE || !settings.DeliverySize)
-		{
-			return;
-		}
-		switch (settings.Mode)
-		{
-		case ReceiveMode::Async: {
-			const auto size = storage.Buffer.size();
-			const auto next = storage.NextBuffer;
-			if (!size || size > 65535 || size > capacity || (!next.empty() && next.size() != size) ||
-			    !settings.RxRetryIntervalMs || (settings.RxTimeoutUs < 0 && settings.RxTimeoutUs != SYS_FOREVER_US))
-			{
-				return;
-			}
-			const auto overlaps = [](auto a, auto b) {
-				const auto x = reinterpret_cast<std::uintptr_t>(a.data());
-				const auto y = reinterpret_cast<std::uintptr_t>(b.data());
-				return x <= y ? y - x < a.size() : x - y < b.size();
-			};
-			if (overlaps(storage.Buffer, storage.Queue) ||
-			    (!next.empty() && (overlaps(next, storage.Buffer) || overlaps(next, storage.Queue))))
-			{
-				return;
-			}
-			bufferSize = size;
-			break;
-		}
-		case ReceiveMode::Polling:
-			if (!settings.PollIntervalMs || !settings.RxRetryIntervalMs)
-			{
-				return;
-			}
-			bufferSize = std::min(capacity, POLL_CHUNK);
-			break;
-		case ReceiveMode::Interrupt:
-			bufferSize = std::min(capacity, IRQ_CHUNK);
-			break;
-		default:
-			return;
-		}
-		ring_buf_init(&Ring, capacity, storage.Queue.data());
 		k_work_init(&DeliveryWork, [](k_work* work) { CONTAINER_OF(work, Impl, DeliveryWork)->Deliver(); });
 		k_work_init_delayable(&RxWork, [](k_work* work) {
-			auto& self = *CONTAINER_OF(k_work_delayable_from_work(work), Impl, RxWork);
-			if (self.settings.Mode == ReceiveMode::Polling)
-			{
-				const int result = self.Poll();
-				if (result == -EBUSY || result == -EAGAIN || result == -EIO)
-				{
-					self.ScheduleRx(K_MSEC(self.settings.RxRetryIntervalMs));
-				}
-				else if (result)
-				{
-					self.Error = result;
-				}
-			}
-			else
-			{
-				self.Recover();
-			}
+			CONTAINER_OF(k_work_delayable_from_work(work), Impl, RxWork)->RunRx();
 		});
 	}
 
-	static void Require(bool condition)
+	void Fail(const char* operation, int error)
 	{
-		if (!condition)
+		if (!failed.exchange(true))
 		{
-			k_panic();
+			LOG_ERR("%s: %s (%d)", uart->name, operation, error);
 		}
 	}
 
-	void ScheduleRx(k_timeout_t delay) { Require(k_work_schedule_for_queue(workQueue, &RxWork, delay) >= 0); }
+	void ScheduleRx(k_timeout_t delay)
+	{
+		if (const int rc = k_work_schedule_for_queue(&serialQueue, &RxWork, delay); rc < 0)
+		{
+			Fail("schedule RX", rc);
+		}
+	}
+
+	void SubmitDelivery()
+	{
+		if (const int rc = k_work_submit_to_queue(&serialQueue, &DeliveryWork); rc < 0)
+		{
+			Fail("submit delivery", rc);
+		}
+	}
 
 	void Enqueue(etl::span<const std::uint8_t> bytes)
 	{
@@ -134,37 +134,56 @@ struct Module::Impl
 		bool accepted = false;
 		K_SPINLOCK(&Lock)
 		{
-			accepted = ring_buf_space_get(&Ring) >= bytes.size();
+			accepted = ring->available() >= bytes.size();
 			if (accepted)
 			{
-				ring_buf_put(&Ring, bytes.data(), bytes.size());
+				ring->push(bytes.begin(), bytes.end());
 			}
 		}
 		if (accepted)
 		{
-			Require(k_work_submit_to_queue(workQueue, &DeliveryWork) >= 0);
+			SubmitDelivery();
 		}
 		else
 		{
-			Dropped.fetch_add(bytes.size(), std::memory_order_relaxed);
+			LOG_WRN_RATELIMIT("%s: RX queue full, dropped %zu bytes", uart->name, bytes.size());
 		}
 	}
 
-	int Poll()
+	void Poll()
 	{
+		// Poll 是唯一生产者。满队列由 Deliver 释放空间后唤醒。
+		std::size_t limit = 0;
+		K_SPINLOCK(&Lock)
+		{
+			limit = std::min(bufferSize, ring->available());
+			pollWaiting = limit == 0;
+		}
+		if (!limit)
+		{
+			return;
+		}
 		std::uint8_t buffer[POLL_CHUNK];
 		std::size_t size = 0;
 		int result = 0;
-		while (size < bufferSize && (result = uart_poll_in(uart, buffer + size)) == 0)
+		while (size < limit && (result = uart_poll_in(uart, buffer + size)) == 0)
 		{
 			++size;
 		}
 		Enqueue({buffer, size});
 		if (result == 0 || result == -1)
 		{
-			ScheduleRx(size == bufferSize ? K_NO_WAIT : K_MSEC(settings.PollIntervalMs));
+			ScheduleRx(size == limit ? K_NO_WAIT : K_MSEC(settings->PollIntervalMs));
 		}
-		return result == -1 ? 0 : result;
+		else if (result == -EBUSY || result == -EAGAIN || result == -EIO)
+		{
+			LOG_DBG("%s: retry poll (%d)", uart->name, result);
+			ScheduleRx(K_MSEC(settings->RxRetryIntervalMs));
+		}
+		else
+		{
+			Fail("poll", result);
+		}
 	}
 
 	int EnableRx()
@@ -177,16 +196,20 @@ struct Module::Impl
 			State = RxState::Receiving;
 			EnableAfter = sys_timepoint_calc(K_NO_WAIT);
 		}
-		const int result = uart_rx_enable(uart, storage.Buffer.data(), bufferSize, settings.RxTimeoutUs);
+		const int result = uart_rx_enable(uart, buffers[0], bufferSize, settings->RxTimeoutUs);
 		K_SPINLOCK(&Lock)
 		{
 			Submitting = false;
-			if (result != 0)
+			if (!result)
+			{
+				enableFailures = 0;
+			}
+			else
 			{
 				inUse[0] = false;
 				Requested = false;
 				State = RxState::Disabled;
-				EnableAfter = sys_timepoint_calc(K_MSEC(settings.RxRetryIntervalMs));
+				EnableAfter = sys_timepoint_calc(K_MSEC(settings->RxRetryIntervalMs));
 			}
 		}
 		if (!result)
@@ -203,11 +226,11 @@ struct Module::Impl
 		{
 			const auto key = k_spin_lock(&Lock);
 			const unsigned index = inUse[0] ? 1 : 0;
-			const auto buffer = index ? storage.NextBuffer : storage.Buffer;
-			if (Submitting || State != RxState::Receiving || !Requested || inUse[index] || buffer.empty())
+			const auto buffer = buffers[index];
+			if (Submitting || State != RxState::Receiving || !Requested || inUse[index] || !buffer)
 			{
 				const bool recover =
-				    !Submitting && (State == RxState::Stopped || (State == RxState::Disabled && !Error));
+				    !Submitting && (State == RxState::Stopped || (State == RxState::Disabled && !failed));
 				k_spin_unlock(&Lock, key);
 				if (recover)
 				{
@@ -220,7 +243,8 @@ struct Module::Impl
 			inUse[index] = true;
 			k_spin_unlock(&Lock, key);
 
-			const int result = uart_rx_buf_rsp(uart, buffer.data(), bufferSize);
+			const int result = uart_rx_buf_rsp(uart, buffer, bufferSize);
+			bool report = false;
 			K_SPINLOCK(&Lock)
 			{
 				Submitting = false;
@@ -238,12 +262,16 @@ struct Module::Impl
 				}
 				else if (result != -EBUSY)
 				{
-					Error = result;
 					if (State == RxState::Receiving)
 					{
 						State = RxState::Stopped;
 					}
+					report = !failed.exchange(true);
 				}
+			}
+			if (report)
+			{
+				LOG_ERR("%s: RX buffer response failed (%d)", uart->name, result);
 			}
 		}
 	}
@@ -254,7 +282,7 @@ struct Module::Impl
 		if (event->type == UART_RX_RDY)
 		{
 			const auto& rx = event->data.rx;
-			if (rx.len != 0 && !self.Error)
+			if (rx.len != 0 && !self.failed)
 			{
 				self.Enqueue({rx.buf + rx.offset, rx.len});
 			}
@@ -269,8 +297,8 @@ struct Module::Impl
 				break;
 			case UART_RX_BUF_RELEASED: {
 				const auto* buffer = event->data.rx_buf.buf;
-				const unsigned index = buffer == self.storage.Buffer.data() ? 0 : 1;
-				__ASSERT_NO_MSG((!index || buffer == self.storage.NextBuffer.data()) && self.inUse[index]);
+				const unsigned index = buffer == self.buffers[0] ? 0 : 1;
+				__ASSERT_NO_MSG((!index || buffer == self.buffers[1]) && self.inUse[index]);
 				self.inUse[index] = false;
 				break;
 			}
@@ -280,7 +308,7 @@ struct Module::Impl
 					break;
 				}
 				self.State = RxState::Stopped;
-				self.EnableAfter = sys_timepoint_calc(K_MSEC(self.settings.RxRetryIntervalMs));
+				self.EnableAfter = sys_timepoint_calc(K_MSEC(self.settings->RxRetryIntervalMs));
 				break;
 			case UART_RX_DISABLED:
 				self.State = RxState::Disabled;
@@ -296,7 +324,10 @@ struct Module::Impl
 	static void OnInterrupt(const device*, void* data)
 	{
 		auto& self = *static_cast<Impl*>(data);
-		uart_irq_update(self.uart);
+		if (!self.irqEnabled)
+		{
+			return;
+		}
 		int result = uart_irq_rx_ready(self.uart);
 		std::uint8_t buffer[IRQ_CHUNK];
 		while (result > 0)
@@ -314,38 +345,55 @@ struct Module::Impl
 		}
 		if (result < 0)
 		{
-			self.Error = result;
+			self.irqEnabled = false;
 			uart_irq_rx_disable(self.uart);
+			self.Fail("IRQ receive", result);
 		}
 	}
 
-	int Start()
+	void Start()
 	{
 		__ASSERT_NO_MSG(!k_is_in_isr());
-		if (!bufferSize || !k_work_queue_thread_get(workQueue))
-		{
-			return -EINVAL;
-		}
 		if (!device_is_ready(uart))
 		{
-			return -ENODEV;
+			Fail("device not ready", -ENODEV);
+			return;
 		}
-		if (settings.Mode == ReceiveMode::Polling)
+		if (!CanReceive(uart, *settings))
 		{
-			return Poll();
+			Fail("RX unavailable", -ENOTSUP);
+			return;
 		}
-		if (settings.Mode == ReceiveMode::Async)
+		RunRx();
+	}
+
+	void RunRx()
+	{
+		if (settings->RxMode == Mode::Polling)
 		{
-			const int result = uart_callback_set(uart, OnUart, this);
-			return result == 0 ? EnableRx() : result;
+			Poll();
+			return;
 		}
-		__ASSERT_NO_MSG(settings.Mode == ReceiveMode::Interrupt);
-		const int result = uart_irq_callback_user_data_set(uart, OnInterrupt, this);
-		if (result == 0)
+		if (const int rc = callbacks->Register(uart, settings->RxMode))
 		{
+			if (rc == -EAGAIN || rc == -EBUSY)
+			{
+				ScheduleRx(K_MSEC(settings->RxRetryIntervalMs));
+			}
+			else
+			{
+				Fail("register callback", rc);
+			}
+			return;
+		}
+		if (settings->RxMode == Mode::Interrupt)
+		{
+			// 驱动使能时可能同步触发回调。
+			irqEnabled = true;
 			uart_irq_rx_enable(uart);
+			return;
 		}
-		return result;
+		Recover();
 	}
 
 	void Recover()
@@ -359,17 +407,18 @@ struct Module::Impl
 			{
 				State = RxState::Disabling;
 			}
-			else if (State == RxState::Disabled && !Error && !Submitting && !inUse[0] && !inUse[1])
+			else if (State == RxState::Disabled && !failed && !Submitting && !inUse[0] && !inUse[1])
 			{
 				delay = sys_timepoint_timeout(EnableAfter);
 			}
 		}
 		if (disable)
 		{
+			LOG_DBG("%s: stopping RX", uart->name);
 			const int result = uart_rx_disable(uart);
 			if (result && result != -EFAULT)
 			{
-				Error = result;
+				Fail("disable RX", result);
 			}
 		}
 		else if (K_TIMEOUT_EQ(delay, K_NO_WAIT))
@@ -377,17 +426,17 @@ struct Module::Impl
 			const int result = EnableRx();
 			if (!result)
 			{
-				enableFailures = 0;
 				return;
 			}
 			// 配置或内存错误只做有限次重试，避免永久空转。
 			if (result != -EBUSY && result != -EAGAIN &&
 			    ((result != -EFAULT && result != -EINVAL) || ++enableFailures >= 3))
 			{
-				Error = result;
+				Fail("enable RX", result);
 				return;
 			}
-			delay = K_MSEC(settings.RxRetryIntervalMs);
+			LOG_DBG("%s: retry RX enable (%d)", uart->name, result);
+			delay = K_MSEC(settings->RxRetryIntervalMs);
 		}
 		if (!K_TIMEOUT_EQ(delay, K_FOREVER))
 		{
@@ -397,33 +446,64 @@ struct Module::Impl
 
 	void Deliver()
 	{
-		std::uint8_t* bytes = nullptr;
-		const auto size = std::min<std::size_t>(settings.DeliverySize, ring_buf_get_ptr(&Ring, &bytes, 0));
-		if (size == 0)
+		auto& queue = *ring;
+		etl::span<const std::uint8_t> bytes{};
+		K_SPINLOCK(&Lock)
+		{
+			if (!queue.empty())
+			{
+				// ETL 额外保留一个槽位。只借出回绕前的连续段，回调结束后再释放。
+				const auto contiguous = queue.capacity() + 1 - queue.begin().get_index();
+				bytes = {&queue.front(), std::min({queue.capacity() / 2, queue.size(), contiguous})};
+			}
+		}
+		if (bytes.empty())
 		{
 			return;
 		}
-		owner->OutReceive({bytes, size});
-		ring_buf_consume(&Ring, size);
-		if (!ring_buf_is_empty(&Ring))
+		(*output)(bytes);
+		bool more = false;
+		bool resumePoll = false;
+		K_SPINLOCK(&Lock)
 		{
-			Require(k_work_submit_to_queue(workQueue, &DeliveryWork) >= 0);
+			queue.pop(bytes.size());
+			more = !queue.empty();
+			resumePoll = pollWaiting;
+			pollWaiting = false;
+		}
+		if (more)
+		{
+			SubmitDelivery();
+		}
+		if (resumePoll)
+		{
+			ScheduleRx(K_NO_WAIT);
 		}
 	}
 };
 
-Module::Module(const device& uart, k_work_q& workQueue, Storage storage, Config config)
-    : _impl(*std::construct_at(reinterpret_cast<Impl*>(_storage), this, &workQueue, &uart, storage, config))
+Receiver::Receiver(
+    const device& uart,
+    const Config& settings,
+    Output& output,
+    etl::icircular_buffer<std::uint8_t>& queue,
+    std::uint8_t* first,
+    std::uint8_t* second,
+    Callbacks& callbacks
+)
+    : _impl(*::new (_storage) Impl{&output, &uart, &settings, &queue, {first, second}, &callbacks})
 {
 	static_assert(std::is_standard_layout_v<Impl>);
-	static_assert(sizeof(Impl) <= IMPL_SIZE);
-	static_assert(alignof(Impl) <= alignof(Module));
-	static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+	static_assert(sizeof(Impl) <= sizeof(_storage));
+	static_assert(alignof(Impl) <= alignof(Receiver));
+	if (settings.RxMode != Mode::Polling)
+	{
+		callbacks.Rx = {&_impl, Impl::OnUart, Impl::OnInterrupt};
+	}
 	_impl.Init();
 }
 
-Module::~Module() { std::destroy_at(&_impl); }
-int Module::Start() { return _impl.Start(); }
-int Module::Error() const { return _impl.Error.load(); }
-std::uint32_t Module::DroppedBytes() const { return _impl.Dropped.load(std::memory_order_relaxed); }
+Receiver::~Receiver() { std::destroy_at(&_impl); }
+void Receiver::Start() { _impl.Start(); }
+} // namespace detail
 } // namespace breeze::serial

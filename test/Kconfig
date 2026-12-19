@@ -1,7 +1,7 @@
 source "Kconfig.zephyr"
 
 config BREEZE_SERIAL_TEST
-	bool "Serial receive module tests"
+	bool "Serial module tests"
 	depends on ZTEST && CPP && MULTITHREADING
 	select SERIAL
 	select SERIAL_HAS_DRIVER

@@ -37,6 +37,9 @@ extern "C"
 		int DisableError;
 		unsigned int DisableFailures;
 		bool DeferDisable;
+		unsigned int TxBusy;
+		bool TxAbort;
+		bool DeferTx;
 		int EnableError;
 		unsigned int EnableFailures;
 		int BufferError;
@@ -46,6 +49,7 @@ extern "C"
 	};
 
 	const struct device* SerialTestDevice(size_t index);
+	void SerialTestCompleteTx(const struct device* dev);
 	void SerialTestSetFaults(const struct device* dev, struct SerialTestFaults faults);
 	size_t SerialTestBufferSize(const struct device* dev);
 	void SerialTestFeed(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset);
