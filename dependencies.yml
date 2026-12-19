@@ -44,4 +44,4 @@ manifest:
       revision: 0.4.9.2
     - name: rp-proto
       path: rp-proto
-      revision: main
+      revision: feat/tuning
