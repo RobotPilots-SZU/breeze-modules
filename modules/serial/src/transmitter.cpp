@@ -15,26 +15,6 @@
 
 #include "worker.hpp"
 
-// DEVICE_API_GET 在断言开启时引用全局链接符号，需在全局命名空间展开。
-static bool CanTransmit(const device* uart, breeze::serial::Mode mode)
-{
-	using breeze::serial::Mode;
-	const auto* api = DEVICE_API_GET(uart, uart);
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
-	if (mode == Mode::Interrupt)
-	{
-		return api->irq_tx_enable && api->irq_tx_disable && api->irq_tx_ready && api->fifo_fill;
-	}
-#endif
-#ifdef CONFIG_UART_ASYNC_API
-	if (mode == Mode::Async)
-	{
-		return api->tx;
-	}
-#endif
-	return mode == Mode::Polling && api->poll_out;
-}
-
 namespace breeze::serial::detail
 {
 LOG_MODULE_REGISTER(breeze_serial_tx);
@@ -52,7 +32,6 @@ TxWork::TxWork(const device& uart, Queue& queue, Mode mode, Callbacks& callbacks
     : Uart(&uart),
       Pending(&queue),
       Method(mode),
-      Hooks(&callbacks),
       Block(block)
 {
 	static_assert(std::is_standard_layout_v<TxWork>);
@@ -63,17 +42,6 @@ TxWork::TxWork(const device& uart, Queue& queue, Mode mode, Callbacks& callbacks
 	k_work_init_delayable(&Work, [](k_work* work) {
 		CONTAINER_OF(k_work_delayable_from_work(work), TxWork, Work)->Run();
 	});
-}
-
-void TxWork::Start()
-{
-	__ASSERT_NO_MSG(!k_is_in_isr());
-	if (!device_is_ready(Uart) || !CanTransmit(Uart, Method))
-	{
-		LOG_ERR("%s: TX unavailable", Uart->name);
-		return;
-	}
-	Enabled = true;
 }
 
 void TxWork::Send(etl::span<const std::uint8_t> bytes)
@@ -159,12 +127,6 @@ void TxWork::Run()
 		Submit(sys_timepoint_timeout(RetryAfter));
 		return;
 	}
-	if (const int rc = Hooks->Register(Uart, Method))
-	{
-		Retry(rc);
-		return;
-	}
-
 	// Active 为 true 时只有驱动回调能推进 Offset。中止后仅重发未发送的后缀。
 	if (Offset == Length)
 	{

@@ -29,6 +29,7 @@ extern "C"
 		void (*OnEnable)(const struct device* dev);
 		void (*OnDisable)(const struct device* dev);
 		int CallbackError;
+		unsigned int CallbackFailures;
 		int ReadyError;
 		int FifoReadError;
 		int PollError;
@@ -54,6 +55,7 @@ extern "C"
 	size_t SerialTestBufferSize(const struct device* dev);
 	void SerialTestFeed(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset);
 	void SerialTestFeedThread(const struct device* dev, const uint8_t* bytes, size_t length, size_t offset);
+	int SerialTestCallbackCount(const struct device* dev);
 	bool SerialTestCallbackRegistered(const struct device* dev);
 	bool SerialTestIrqEnabled(const struct device* dev);
 	void SerialTestFifoFeed(const struct device* dev, const uint8_t* bytes, size_t length, bool isr);
