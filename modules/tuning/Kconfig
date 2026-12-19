@@ -1,0 +1,83 @@
+# Copyright (c) 2026 RobotPilots-SZU
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig BREEZE_MODULE_TUNING
+	bool "Tuning module"
+	depends on CPP
+	depends on SHELL
+	help
+	  Declarative parameter tuning and telemetry service on breeze.
+
+if BREEZE_MODULE_TUNING
+
+config BREEZE_MODULE_TUNING_MAX_INSTANCES
+	int "Maximum number of registered tuning instances"
+	range 1 128
+	default 16
+	help
+	  Maximum number of instances that can be registered via breeze::tuning::Register.
+
+config BREEZE_MODULE_TUNING_SHELL
+	bool "Zephyr Shell frontend for tuning"
+	depends on SHELL
+	default y
+	help
+	  Enable the `tuning` shell command (list, get, set, inspect).
+
+config BREEZE_MODULE_TUNING_VOFA
+	bool "VOFA+ JustFloat telemetry protocol"
+	default y
+	help
+	  Enable VOFA+ JustFloat frame encoding and inspection commands.
+
+if BREEZE_MODULE_TUNING_VOFA
+
+config BREEZE_MODULE_TUNING_VOFA_PERIOD_MS
+	int "Minimum interval between VOFA+ telemetry frames (ms)"
+	range 1 60000
+	default 5
+	help
+	  Minimum period in milliseconds between consecutive JustFloat frames.
+
+config BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS
+	int "Maximum number of JustFloat channels per frame"
+	range 1 64
+	default 16
+	help
+	  Maximum float channels that can be bound to a single VOFA+ inspect session.
+
+config BREEZE_MODULE_TUNING_VOFA_STACK_SIZE
+	int "VOFA+ telemetry sender thread stack size"
+	range 512 8192
+	default 1536
+	help
+	  Stack size in bytes for the VOFA+ periodic telemetry thread.
+
+endif # BREEZE_MODULE_TUNING_VOFA
+
+config BREEZE_MODULE_TUNING_RTT
+	bool "SEGGER RTT transport backend"
+	depends on USE_SEGGER_RTT && SEGGER_RTT_MAX_NUM_UP_BUFFERS > 1
+	default y
+	help
+	  Use a dedicated SEGGER RTT up-buffer for tuning telemetry output.
+
+if BREEZE_MODULE_TUNING_RTT
+
+config BREEZE_MODULE_TUNING_RTT_CHANNEL
+	int "Dedicated RTT up-buffer index"
+	default 1
+	help
+	  Reserve a nonzero channel below SEGGER_RTT_MAX_NUM_UP_BUFFERS.
+	  Do not share this channel with the Shell, logging, or other RTT users.
+
+config BREEZE_MODULE_TUNING_RTT_BUFFER_SIZE
+	int "Dedicated RTT up-buffer size in bytes"
+	range 64 16384
+	default 1024
+	help
+	  Size in bytes of the SEGGER RTT up-buffer allocated for tuning telemetry.
+
+endif # BREEZE_MODULE_TUNING_RTT
+
+endif # BREEZE_MODULE_TUNING

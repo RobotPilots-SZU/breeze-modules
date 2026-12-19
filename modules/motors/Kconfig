@@ -7,3 +7,17 @@ config BREEZE_MODULE_MOTORS
 	depends on ALGO
 	help
 	  Motor module for breeze
+
+if BREEZE_MODULE_MOTORS
+
+config BREEZE_MODULE_MOTORS_TUNING
+	bool "Register motor instances with the tuning framework"
+	depends on BREEZE_MODULE_TUNING && MULTITHREADING
+	default y
+	help
+	  Register motor instances with breeze::tuning so PID gains, telemetry,
+	  and manual control commands can be accessed via the `tune` shell command
+	  and VOFA+ JustFloat inspect streams.
+	  Uses config.Name when set, otherwise falls back to dev->name.
+
+endif # BREEZE_MODULE_MOTORS

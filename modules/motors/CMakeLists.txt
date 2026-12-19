@@ -2,11 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 zephyr_library_named(breeze_module_motors)
-file(GLOB_RECURSE REFEREE_SOURCES CONFIGURE_DEPENDS
-    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
-    "src/*.cpp"
-)
-zephyr_library_sources(${REFEREE_SOURCES})
+zephyr_library_sources(src/module.cpp src/motor_core.cpp)
+zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_MOTORS_TUNING src/tuning.cpp)
+
 target_include_directories(breeze_module_motors
     PUBLIC
         "inc"

@@ -34,6 +34,7 @@ public:
 		std::optional<PidConfig> PositionPid; ///< 位置误差（degree）→ 速度目标（rpm）
 		std::optional<float> MitSpeedKd;      ///< N·m/(degree/s)，启用 MIT 速度阻尼
 		std::optional<MitPositionGains> MitPosition; ///< 启用 MIT 位置阻抗
+		const char* Name = nullptr; ///< 可选实例别名，留空时调参注册默认使用设备树名称 dev->name。字符串须在实例存续期间有效。
 	};
 
 	/**
@@ -57,6 +58,10 @@ public:
 	 */
 	ramen::Pullable<bool> OutOnline;
 
+	/**
+	 * @brief 构造电机模块实例。
+	 * @note 启用调参时，优先使用 config.Name 作为注册名；未提供时使用设备树名称 dev->name。
+	 */
 	explicit Module(const device* dev, const Config& config);
 
 	void Reset();

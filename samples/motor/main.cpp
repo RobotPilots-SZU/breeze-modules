@@ -25,8 +25,11 @@ struct Controller
 } controller;
 
 breeze::motors::Module motor{
-    DEVICE_DT_GET(DT_NODELABEL(motor1)),
-    {.MitSpeedKd{{1.7f * 9.f * 3.14f / 180.0f}}, .MitPosition{{.Kp = 22.0f* 9.f * 3.14f / 180.0f, .Kd = 2.0f* 9.f * 3.14f / 180.0f}}}
+    DEVICE_DT_GET(DT_NODELABEL(motor2)),
+    {
+		.MitSpeedKd{{1.7f * 9.f * 3.14f / 180.0f}},
+		.MitPosition{{.Kp = 22.0f * 9.f * 3.14f / 180.0f, .Kd = 2.0f * 9.f * 3.14f / 180.0f}}
+	}
 };
 
 ramen::FrameProvider<4096> controlFrame {{
