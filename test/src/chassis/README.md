@@ -3,7 +3,7 @@
 麦轮测试 `mecanum.cpp` 和全向轮测试 `omni.cpp` 均按调用职责划分为三个区域。
 
 1. `motor` 中的模拟电机保存整条 `MotorControl` 指令。调用 `Advance()` 后，转速反馈才跟随上一帧的目标 rpm。离线收到零扭矩后，忽略摩擦，保持原转速。
-2. `chassis` 中的 `ChassisFlow` 连接真实底盘的 `TargetPort`、`InTickPort`、`WheelReportPorts`、`WheelControlPorts` 和 `CurrentSpeedPort`。
+2. `chassis` 中的 `ChassisFlow` 连接真实底盘的 `TargetPort`、`TickPort`、`WheelReportPorts`、`WheelControlPorts` 和 `CurrentSpeedPort`。
 3. `test` 组装四个电机，推送目标并周期触发 Tick，分别核对每轮指令和底盘反馈车速。
 
 **运行**

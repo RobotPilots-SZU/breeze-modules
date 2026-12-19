@@ -20,7 +20,9 @@ namespace breeze::chassis
 
 /**
  * @brief 正方向
- * @note 电机正方向：底盘向前移动时电机的转动方向
+ * @note 轮毂电机：底盘向前移动时电机的转动方向
+ * 		 舵向电机：电机编码器值增大的方向
+ * 		 关节电机：
  *
  */
 enum class PositiveDirection : std::uint8_t

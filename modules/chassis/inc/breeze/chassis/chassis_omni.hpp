@@ -26,7 +26,7 @@ namespace breeze::chassis::omni
  * @brief 底盘电机位置
  *
  */
-enum class MotorPosition : std::uint8_t
+enum class WheelPosition : std::uint8_t
 {
 	LeftFront,   // 左前
 	LeftBehind,  // 左后
@@ -34,8 +34,8 @@ enum class MotorPosition : std::uint8_t
 	RightBehind, // 右后
 };
 
-constexpr auto MOTOR_POSITIONS = []() {
-	using enum MotorPosition;
+constexpr auto WHEEL_POSITIONS = []() {
+	using enum WheelPosition;
 
 	return etl::array{
 	    LeftFront,
@@ -46,24 +46,12 @@ constexpr auto MOTOR_POSITIONS = []() {
 }();
 
 /**
- * @brief 底盘轮毂电机配置
+ * @brief 轮毂电机模板
  *
+ * @tparam T 数据类型
  */
-using MotorConfigs = models::IndexedEnumArray<MotorPosition, MotorConfig, MOTOR_POSITIONS>;
-
-/**
- * @brief 底盘轮毂电机反馈拉取
- *
- * @param models::MotorReport 电机的反馈
- */
-using MotorReportPorts = models::IndexedEnumArray<MotorPosition, ramen::Puller<models::MotorReport>, MOTOR_POSITIONS>;
-
-/**
- * @brief 推送轮毂电机输出
- *
- * @param models::MotorControl 底盘电机控制
- */
-using MotorControlPorts = models::IndexedEnumArray<MotorPosition, ramen::Pusher<models::MotorControl>, MOTOR_POSITIONS>;
+template <typename T>
+using WheelArray = models::IndexedEnumArray<WheelPosition, T, WHEEL_POSITIONS>;
 
 #pragma endregion
 
@@ -83,7 +71,7 @@ public:
 	 * @param chassisConfig 底盘配置
 	 * @param wheelConfig 底盘轮毂电机配置
 	 */
-	Module(const Config& chassisConfig, const MotorConfigs& wheelConfig);
+	Module(const Config& chassisConfig, const WheelArray<MotorConfig>& wheelConfig);
 
 	~Module();
 	Module(const Module&) = delete;
@@ -92,10 +80,8 @@ public:
 	Module& operator=(Module&&) = delete;
 
 	/**
-	 * @brief 底盘控制目标值接收接口
+	 * @brief 底盘目标速度和工作状态接收接口
 	 *
-	 * @param models::ChassisCmd 底盘运动速度目标
-	 * @param models::Workstate 底盘应有的工作状态
 	 */
 	ramen::Pushable<models::ChassisCmd, models::Workstate> TargetPort;
 
@@ -103,26 +89,24 @@ public:
 	 * @brief 底盘周期性更新接口
 	 *
 	 */
-	ramen::Pushable<> InTickPort;
+	ramen::Pushable<> TickPort;
 
 	/**
 	 * @brief 底盘轮毂电机反馈拉取接口
 	 *
 	 */
-	MotorReportPorts WheelReportPorts{};
+	WheelArray<ramen::Puller<models::MotorReport>> WheelReportPorts{};
 
 	/**
-	 * @brief 推送轮毂电机输出接口。
+	 * @brief 推送轮毂电机控制指令接口
 	 * @note 在线输出目标转速（rpm），离线输出零扭矩（0 N·m）卸力
 	 *
 	 */
-	MotorControlPorts WheelControlPorts{};
+	WheelArray<ramen::Pusher<models::MotorControl>> WheelControlPorts{};
 
 	/**
 	 * @brief 推送底盘当前速度接口
 	 * @note 坐标系为相对于底盘的坐标系，与云台坐标系不同
-	 *
-	 * @param models::ChassisCmd 底盘当前速度
 	 *
 	 */
 	ramen::Pusher<models::ChassisCmd> CurrentSpeedPort;

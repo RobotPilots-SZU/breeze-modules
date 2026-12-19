@@ -48,14 +48,14 @@ struct SimulatedMotor
 
 #pragma region chassis
 
-using chassis::omni::MotorPosition;
-using enum MotorPosition;
+using chassis::omni::WheelPosition;
+using enum WheelPosition;
 
 // 测试底盘的轮子半径和旋转半径，单位 m。
 constexpr chassis::Config CHASSIS_CONFIG{.WheelRadius = {0.076f}, .ChassisRadius = {0.4f}};
 
 // 前进时左侧两轮顺时针、右侧两轮逆时针。
-constexpr chassis::omni::MotorConfigs WHEEL_CONFIGS{[](MotorPosition position) {
+constexpr chassis::omni::WheelArray<chassis::MotorConfig> WHEEL_CONFIGS{[](WheelPosition position) {
 	using enum chassis::PositiveDirection;
 	return chassis::MotorConfig{.Direction = position == LeftFront || position == LeftBehind ? Clockwise
 	                                                                                       : CounterClockwise};
@@ -80,13 +80,13 @@ struct ChassisFlow
 	ChassisFlow()
 	{
 		Target >> Chassis.TargetPort;
-		Tick >> Chassis.InTickPort;
+		Tick >> Chassis.TickPort;
 		Chassis.CurrentSpeedPort >> SpeedReceiver;
 	}
 
 	/** @brief 按轮位连接电机的反馈输出和控制输入。 */
 	void Connect(
-	    MotorPosition position,
+	    WheelPosition position,
 	    ramen::Pullable<models::MotorReport>& report,
 	    ramen::Pushable<models::MotorControl>& control
 	)
@@ -100,8 +100,6 @@ struct ChassisFlow
 
 #pragma region test
 
-// 轮序固定为左前、左后、右前、右后，数值采用驱动接口方向。
-using WheelRpm = std::array<float, 4>;
 constexpr float RPM_TOLERANCE = 0.001f;   // 目标转速容差，单位 rpm。
 constexpr float SPEED_TOLERANCE = 0.0001f; // 平移反馈容差，单位 m/s。
 constexpr float TURN_TOLERANCE = 0.001f;   // 旋转反馈容差，单位度/s。
@@ -164,7 +162,8 @@ struct Simulation
 	}
 
 	/** @brief 在线时逐轮检查指令类型和带符号的目标 rpm，包括目标为零的轮子。 */
-	void CheckRpm(const WheelRpm& expected) const
+	// 轮序固定为左前、左后、右前、右后，数值采用驱动接口方向。
+	void CheckRpm(const std::array<float, 4>& expected) const
 	{
 		for (std::size_t i = 0; i < Motors.size(); ++i)
 		{
@@ -196,7 +195,7 @@ struct Simulation
 };
 
 /** @brief 首帧从静止下发目标，下一帧反馈到位后仍须下发相同的绝对转速。 */
-void CheckDirection(const models::ChassisCmd& target, const WheelRpm& expected)
+void CheckDirection(const models::ChassisCmd& target, const std::array<float, 4>& expected)
 {
 	Simulation simulation; // 每个方向都从四轮静止开始。
 	simulation.Flow.Target(target, models::Workstate::Online);
