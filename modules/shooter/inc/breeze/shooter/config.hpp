@@ -123,33 +123,34 @@ struct FeedShootConfig
  */
 struct FeedConfig
 {
-	MotorDirection Direction;                            ///< 拨盘电机安装方向
-	PidConfig PositionPid;                               ///< 位置环配置, 输入角度误差(°), 输出目标角速度(°/s)
-	PidConfig PositionSpeedPid;                          ///< 位置环的速度内环配置, 输入误差(°/s), 输出力矩(N·m)
-	PidConfig SpeedPid;                                  ///< 复位与连发使用的独立速度环配置, 输入误差(°/s), 输出力矩(N·m)
+	MotorDirection Direction;   ///< 拨盘电机安装方向
+	PidConfig PositionPid;      ///< 位置环配置, 输入角度误差(°), 输出目标角速度(°/s)
+	PidConfig PositionSpeedPid; ///< 位置环的速度内环配置, 输入误差(°/s), 输出力矩(N·m)
+	PidConfig SpeedPid;         ///< 复位与连发使用的独立速度环配置, 输入误差(°/s), 输出力矩(N·m)
 	FeedPositionConfig Position{RelativeFeedPosition{}}; ///< 相对等距弹位或绝对单圈弹位表
 	FeedShootConfig Shoot;                               ///< 拨弹配置
 };
 
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
 /**
- * @brief 弹速自适应配置
- *
- * @note 用于后续按弹速反馈调整摩擦轮目标转速; 当前自适应控制逻辑尚未实现.
- *       理想区间包含两端; 欠速低于 IdealSpeedMin; 偏高介于 IdealSpeedMax 与 OverSpeedThreshold 之间;
- *       弹速达到 OverSpeedThreshold 时按超速处理; 任意非欠速样本清零连续欠速计数.
+ * @brief 逐发分段比例控制参数，由应用层按实测数据配置。
+ * @note 按初速误差绝对值选择增益，等于分界值时进入下一档。
  */
 struct ShootSpeedAdaptConfig
 {
-	float IdealSpeedMin{};            ///< 理想弹速下限(m/s), 包含边界
-	float IdealSpeedMax{};            ///< 理想弹速上限(m/s), 包含边界
-	float OverSpeedThreshold{};       ///< 超速阈值(m/s), 包含边界, 大于 IdealSpeedMax
-	float FricSpeedMin{};             ///< 摩擦轮最小转速(rpm)
-	float FricSpeedMax{};             ///< 摩擦轮最大转速(rpm)
-	float OverSpeedAdjustment{};      ///< 达到超速阈值时立即降低的转速(rpm)
-	float LowSpeedAdjustment{};       ///< 连续欠速达到配置次数后增加的转速(rpm)
-	std::uint16_t LowSpeedMaxCount{}; ///< 触发加速所需的连续欠速次数
-	float HighSpeedAdjustment{};      ///< 偏高档比例降速的最大调整量(rpm)
+	float TargetSpeed{};         ///< 目标初速（m/s）
+	float MinFeedbackSpeed{};    ///< 仅初速严格高于此值时调整（m/s）
+	float SmallErrorThreshold{}; ///< 小误差与中误差分界（m/s）
+	float LargeErrorThreshold{}; ///< 中误差与大误差分界（m/s）
+	float SmallErrorGain{};      ///< 小误差比例系数（rpm/(m/s)）
+	float MediumErrorGain{};     ///< 中误差比例系数（rpm/(m/s)）
+	float LargeErrorGain{};      ///< 大误差比例系数（rpm/(m/s)）
+	float MaxAdjustmentRpm{};    ///< 单发转速修正量的绝对值上限（rpm）
+	float FricSpeedMin{};        ///< 摩擦轮最低运行转速（rpm）
+	float FricSpeedMax{};        ///< 摩擦轮最高运行转速（rpm）
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER_DEBUG
+	float OverSpeedThreshold{}; ///< 调试统计的超速阈值（m/s），含边界，不参与控制
+#endif
 };
 #endif
 

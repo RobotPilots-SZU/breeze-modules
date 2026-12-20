@@ -47,13 +47,18 @@ ZTEST(shooter_adaptation, test_shot_history)
 	adapter.RecordShot({{24.0f}});
 	adapter.RecordShot({{24.0f}});
 	zassert_equal(history.size(), 2U);
-	for (int i = 1; i <= 11; ++i)
+	for (int i = 3; i <= 50; ++i)
 	{
 		adapter.RecordShot({{static_cast<float>(i)}});
 	}
-	zassert_equal(history.size(), 10U);
-	zassert_equal(history.front(), 2.0f);
-	zassert_equal(history.back(), 11.0f);
+	zassert_equal(history.size(), 50U);
+	zassert_equal(history.front(), 24.0f);
+	adapter.RecordShot({{51.0f}});
+	zassert_equal(history.size(), 50U);
+	zassert_equal(history.front(), 24.0f);
+	adapter.RecordShot({{52.0f}});
+	zassert_equal(history.front(), 3.0f);
+	zassert_equal(history.back(), 52.0f);
 	const etl::array<float, 2> baseline{4000.0f, 4100.0f};
 	zassert_true(adapter.Apply(baseline) == baseline);
 }

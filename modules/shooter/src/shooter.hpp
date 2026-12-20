@@ -55,8 +55,10 @@ struct ShooterInput
 struct ShooterControlInfo
 {
 	ShootState State{ShootState::Sleep}; ///< 整机准备阶段
-	breeze::models::FiringIntent LastCommand{breeze::models::FiringIntent::Sleep}; ///< 上一周期命令, 用于识别 Idle 到 Once
-	bool FricReversing{}; ///< 整组摩擦轮是否正在反转清堵
+	breeze::models::FiringIntent LastCommand{
+	    breeze::models::FiringIntent::Sleep
+	};                                 ///< 上一周期命令, 用于识别 Idle 到 Once
+	bool FricReversing{};              ///< 整组摩擦轮是否正在反转清堵
 	float FricReverseElapsedSeconds{}; ///< 本次摩擦轮反转已持续时间(s)
 };
 
@@ -159,7 +161,7 @@ private:
 	HeatLimiter _heatLimiter; ///< 先于电机控制对象构造, Update 内先更新限制再控制拨盘
 #endif
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
-	SpeedAdapter _speedAdapter; ///< 独立于机械动作状态, 休眠和停轮保留
+	SpeedAdapter _speedAdapter;
 #endif
 	const float _fricReverseSpeed; ///< 整组清堵反转速度大小(rpm)
 	ShooterControlInfo _controlInfo{};

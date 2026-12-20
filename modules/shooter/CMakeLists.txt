@@ -7,6 +7,7 @@ zephyr_library_sources(
     src/fric.cpp
 )
 
+zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER src/speed_adapter.cpp)
 zephyr_library_sources_ifdef(CONFIG_BREEZE_MODULE_SHOOTER_SHELL src/shell.cpp)
 
 target_include_directories(breeze_shooter

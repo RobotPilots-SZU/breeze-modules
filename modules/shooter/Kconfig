@@ -19,8 +19,15 @@ config BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
 	depends on BREEZE_MODULE_SHOOTER && CPP
 	help
 	  Requires adaptation settings in ShooterConfig.SpeedAdaptConf and a linked
-	  In.ShotSpeed port. Records the last ten shots. The wheel speed offset
-	  stays at zero until a correction algorithm is supplied.
+	  In.ShotSpeed port. Adjusts wheel speeds using per-shot feedback.
+
+config BREEZE_MODULE_SHOOTER_SPEED_ADAPTER_DEBUG
+	bool "Shooter speed history and statistics"
+	depends on BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	default n
+	help
+	  Store the last 50 valid shots and compute diagnostic statistics,
+	  including the number of shots at or above OverSpeedThreshold.
 
 if BREEZE_MODULE_SHOOTER
 

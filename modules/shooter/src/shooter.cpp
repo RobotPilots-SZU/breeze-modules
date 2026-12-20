@@ -49,6 +49,9 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	_controlInfo.LastCommand = input.Command;
 	if (_controlInfo.State == ShootState::Sleep)
 	{
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+		_speedAdapter.Reset(input.FricTargetSpeeds);
+#endif
 		_controlInfo.State = ShootState::Init;
 	}
 
@@ -62,7 +65,8 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 #endif
 
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
-	const auto fricTargetSpeeds = _speedAdapter.Apply(input.FricTargetSpeeds);
+	auto fricTargetSpeeds = input.FricTargetSpeeds;
+	_speedAdapter.ApplyTo(fricTargetSpeeds);
 #else
 	const auto& fricTargetSpeeds = input.FricTargetSpeeds;
 #endif
@@ -125,6 +129,12 @@ void Shooter<FricCount>::UpdateFric(
 template <std::size_t FricCount>
 void Shooter<FricCount>::Reset()
 {
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
+	if (_controlInfo.State != ShootState::Sleep)
+	{
+		_speedAdapter.Reset();
+	}
+#endif
 	_controlInfo = {};
 	_feed.Reset();
 	for (auto& fric : _fric)
