@@ -24,9 +24,7 @@
 		tx-id = <0x04>;
 		rx-id = <0x14>;
 		motor-type = "dm80";
-		encoder-cpr = <16384>;
-		gear-ratio-numerator = <9>;
-		gear-ratio-denominator = <1>;
+		protocol-version = "v1.4";
 		tx-freq = <1000>;
 		torque-limit = <54000>;
 		position-limit = <3141>;
@@ -46,12 +44,14 @@
 		tx-id = <0x144>; // 单电机模式: 0x140 + Driver ID(4) (来源: K-TECH 上位机 Setting 页 & 瓴控 CAN 协议)
 		rx-id = <0x144>; // 反馈 ID: 0x140 + Driver ID(4) (来源: K-TECH 上位机 Setting 页 & 瓴控 CAN 协议)
 		motor-type = "mg"; // 型号 MG4010E-i10B (来源: 产品规格书)
-		encoder-cpr = <65535>; // 电机内部为 18-bit 编码器, 但 CAN 状态 2 帧仅回传 16-bit (0~65535), 且驱动断言 <= UINT16_MAX (来源: 瓴控 CAN 协议 & can_lk.c)
+		protocol-version = "v2.35x";
+		encoder-cpr = <65536>; // CAN 状态 2 帧回传 16-bit 满刻度 (0~65535)
 		gear-ratio-numerator = <10>; // 减速比 1:10 (来源: 产品规格书 & K-TECH 上位机 Encoder 页)
 		gear-ratio-denominator = <1>;
-		torque-per-current-unit = <1128>; // 转子侧 uN·m/LSB = 0.07 N·m/A * (33A / 2048) * 1e6 ≈ 1128 (来源: 产品规格书 Kt=0.07 & 瓴控 MG 系列 CAN 协议; 若实测满量程不同需校准)
+		torque-constant-mnm-per-a = <70>; // 转子侧 Kt = 0.07 N·m/A (来源: MG4010E-i10B 产品规格书)
+		current-scale-ma = <33000>; // MG 系列满量程 ±33 A (来源: 瓴控 CAN 协议 V2.36)
 		tx-freq = <1000>; // CAN 最高支持 2kHz(1Mbps), 取 1000Hz (来源: 产品规格书)
-		control-mode = "single"; // 单电机模式, 暴露内置速度/位置闭环能力 (来源: rp,lk-can-motor.yaml & can_lk.c)
+		control-mode = "single"; // 单电机模式, 暴露内置扭矩/速度/位置闭环能力 (来源: rp,lk-can-motor.yaml & can_lk.c)
 	};
 };
 

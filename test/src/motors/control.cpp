@@ -17,6 +17,8 @@ struct FakeMotor
 	uint32_t Caps{};
 	motor_config_t Config = limits;
 	bool Online = true;
+	bool Fault = false;
+	uint32_t FaultCode = 0;
 	motor_report_t Report{};
 	int TorqueWrites{}, SpeedWrites{}, MitWrites{};
 	float Nm{}, Velocity{}, Angle{};
@@ -34,6 +36,11 @@ const motor_driver_api_t api{
 	    ++fake.MitWrites; fake.Mit = *cmd; return 0;
     },
     .get_report = [](const device*, motor_report_t* report) { *report = fake.Report; },
+    .get_status = [](const device*, motor_status_t* status) {
+	    status->online = fake.Online;
+	    status->fault = fake.Fault;
+	    status->fault_code = fake.FaultCode;
+    },
 };
 DEVICE_DEFINE(test_motor, "test_motor", nullptr, nullptr, nullptr, nullptr, POST_KERNEL, 90, &api);
 

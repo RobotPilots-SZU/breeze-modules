@@ -77,11 +77,11 @@ struct Module::Impl
 	{
 #ifdef CONFIG_BREEZE_MODULE_MOTORS_TUNING
 		k_mutex_lock(&Tuning.Mutex, K_FOREVER);
-		const bool online = Core.Online();
+		const bool online = Core.Available();
 		k_mutex_unlock(&Tuning.Mutex);
 		return online;
 #else
-		return Core.Online();
+		return Core.Available();
 #endif
 	}
 

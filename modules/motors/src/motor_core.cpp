@@ -62,6 +62,10 @@ int MotorCore::CheckWrite(int rc)
 
 int MotorCore::OnControl(const models::MotorControl& command)
 {
+	if (_unrecoverable)
+	{
+		return -ENODEV;
+	}
 	const bool supported = _plan.Supports(command);
 	__ASSERT(supported, "Motor target unsupported by this instance");
 	if (!supported)
@@ -90,9 +94,108 @@ int MotorCore::OnControl(const models::MotorControl& command)
 	return CheckWrite(_output.Position(_plan.Position, command.Angle()->Value, _settings, *_limits));
 }
 
+/**
+ * @brief 主动处理错误状态, 发现不可恢复错误(比如CAN线掉了)
+ * 
+ */
+void MotorCore::HandleFaultState()
+{
+	if (!_online)
+	{
+		_angleUnwrapper.Reset();
+		if (!_faultActionDone)
+		{
+			Reset();
+			_faultActionDone = true;
+		}
+		_unrecoverable = true;
+		_faultRetryCount = 0;
+		_lastRecoveryMs = 0;
+		return;
+	}
+
+	if (!_fault)
+	{
+		_unrecoverable = false;
+		_faultActionDone = false;
+		_faultRetryCount = 0;
+		_lastRecoveryMs = 0;
+		return;
+	}
+
+	if (!_faultActionDone)
+	{
+		Reset();
+	}
+
+	switch (_settings.Fault)
+	{
+	case FaultPolicy::ResetOnly:
+		_faultActionDone = true;
+		_unrecoverable = true;
+		return;
+
+	case FaultPolicy::ZeroTorque:
+		if (!_faultActionDone)
+		{
+			(void)_output.Torque(_plan.Torque, 0.0F);
+			_faultActionDone = true;
+		}
+		_unrecoverable = true;
+		return;
+
+	case FaultPolicy::Disable:
+		if (!_faultActionDone)
+		{
+			(void)motor_disable(_dev);
+			_faultActionDone = true;
+		}
+		_unrecoverable = true;
+		return;
+
+	case FaultPolicy::IgnoreAndReenable:
+	default:
+	{
+		constexpr std::uint8_t MAX_FAULT_RETRIES = 3;
+		constexpr std::int64_t RECOVERY_INTERVAL_MS = 50;
+		_faultActionDone = true;
+		if (_unrecoverable)
+		{
+			return;
+		}
+		const auto nowMs = k_uptime_get();
+		if (_faultRetryCount > 0 && (nowMs - _lastRecoveryMs) < RECOVERY_INTERVAL_MS)
+		{
+			return;
+		}
+		if (_faultRetryCount >= MAX_FAULT_RETRIES)
+		{
+			LOG_ERR("%s: fault 0x%x unrecoverable after %u retries", _dev->name, _faultCode, _faultRetryCount);
+			_unrecoverable = true;
+			return;
+		}
+		const int clearRc = motor_clear_error(_dev);
+		const int enableRc = motor_enable(_dev);
+		_lastRecoveryMs = nowMs;
+		++_faultRetryCount;
+		if ((clearRc == -ENOSYS || clearRc == -ENOTSUP) && (enableRc == -ENOSYS || enableRc == -ENOTSUP))
+		{
+			LOG_ERR("%s: fault 0x%x unrecoverable (recovery unsupported)", _dev->name, _faultCode);
+			_unrecoverable = true;
+		}
+		return;
+	}
+	}
+}
+
 void MotorCore::RefreshFeedback()
 {
-	_online = motor_is_online(_dev) > 0;
+	motor_status_t status{};
+	motor_get_status(_dev, &status);
+	_online = status.online;
+	_fault = status.fault;
+	_faultCode = status.fault_code;
+
 	motor_report_t raw{};
 	if (_online)
 	{
@@ -100,10 +203,34 @@ void MotorCore::RefreshFeedback()
 	}
 	_valid = raw.valid_mask;
 	_report = {};
+
+	HandleFaultState();
+
+	if (!_online)
+	{
+		return;
+	}
 	if (_valid & MOTOR_REPORT_VALID_ANGLE)
 	{
 		_report.Angle.Value = raw.angle;
 	}
+	else if ((_valid & MOTOR_REPORT_VALID_NATIVE_ANGLE) && _limits)
+	{
+		float unwrapped = 0.0F;
+		bool epochReset = false;
+		if (_angleUnwrapper.Update(raw.native_angle, _limits->encoder_period_deg, raw.angle_sample, unwrapped,
+		                           epochReset))
+		{
+			_report.Angle.Value = unwrapped;
+			_valid |= MOTOR_REPORT_VALID_ANGLE;
+			if (epochReset)
+			{
+				_positionPid.Reset();
+				_lastTick.reset();
+			}
+		}
+	}
+
 	if (_valid & MOTOR_REPORT_VALID_SPEED)
 	{
 		_report.Speed.Value = raw.speed / DEG_PER_SEC_PER_RPM;
@@ -174,7 +301,7 @@ StepResult MotorCore::StepSoftwareControl()
 StepResult MotorCore::OnTick()
 {
 	RefreshFeedback();
-	return _plan.NeedsSoftwareTick(_target) ? StepSoftwareControl() : StepResult{};
+	return (Available() && !_fault && _plan.NeedsSoftwareTick(_target)) ? StepSoftwareControl() : StepResult{};
 }
 
 } // namespace breeze::motors::detail

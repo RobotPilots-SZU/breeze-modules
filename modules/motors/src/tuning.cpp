@@ -18,10 +18,6 @@ consteval models::PropertyDescriptor MkPidProp(const char* name)
 	    .Access = models::PropertyAccess::Callback,
 	    .ReadOnly = false,
 	    .Operation = +[](void* value, void* instance, models::PropertyOperation op) -> bool {
-		    if (!value || !instance)
-		    {
-			    return false;
-		    }
 		    auto* state = static_cast<TuningState*>(instance);
 		    auto pid = state->Core->GetPid(Loop);
 		    if (!pid)
@@ -53,10 +49,6 @@ consteval models::PropertyDescriptor MkCmdProp(const char* name)
 	    .Access = models::PropertyAccess::Callback,
 	    .ReadOnly = false,
 	    .Operation = +[](void* value, void* instance, models::PropertyOperation op) -> bool {
-		    if (!value || !instance)
-		    {
-			    return false;
-		    }
 		    auto* state = static_cast<TuningState*>(instance);
 		    if (op == models::PropertyOperation::Get)
 		    {
@@ -102,7 +94,7 @@ consteval models::PropertyDescriptor MkReadOnlyProp(const char* name)
 	    .Access = models::PropertyAccess::Callback,
 	    .ReadOnly = true,
 	    .Operation = +[](void* value, void* instance, models::PropertyOperation op) -> bool {
-		    if (!value || !instance || op != models::PropertyOperation::Get)
+		    if (op != models::PropertyOperation::Get)
 		    {
 			    return false;
 		    }
@@ -136,8 +128,10 @@ constexpr std::array MOTOR_PROPS = {
     MkReadOnlyProp<[](const TuningState& s) { return s.Core->Report().Speed.Value; }>("speed"),
     MkReadOnlyProp<[](const TuningState& s) { return s.Core->Report().Torque.Value; }>("torque"),
     MkReadOnlyProp<[](const TuningState& s) { return static_cast<float>(s.Core->Report().Temperature.Value); }>("temp"),
-    MkReadOnlyProp<[](const TuningState& s) { return s.Core->Online(); }>("online"),
+    MkReadOnlyProp<[](const TuningState& s) { return s.Core->Available(); }>("online"),
     MkReadOnlyProp<[](const TuningState& s) { return s.Core->Valid(); }>("valid"),
+    MkReadOnlyProp<[](const TuningState& s) { return s.Core->Fault(); }>("fault"),
+    MkReadOnlyProp<[](const TuningState& s) { return s.Core->FaultCode(); }>("fault_code"),
     MkReadOnlyProp<[](const TuningState& s) {
 	    return s.LastStep.PositionOutput ? s.LastStep.PositionOutput->Value : 0.0F;
     }>("pos_out"),

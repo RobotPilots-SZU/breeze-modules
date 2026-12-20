@@ -1,5 +1,6 @@
 #pragma once
 
+#include "angle_unwrapper.hpp"
 #include "motor_output.hpp"
 
 #include <cassert>
@@ -35,6 +36,9 @@ public:
 
 	const models::MotorReport& Report() const { return _report; }
 	bool Online() const { return _online; }
+	bool Available() const { return _online && !_unrecoverable; }
+	bool Fault() const { return _fault; }
+	std::uint32_t FaultCode() const { return _faultCode; }
 	std::uint32_t Valid() const { return _valid; }
 	const ControlPlan& Plan() const { return _plan; }
 
@@ -44,6 +48,7 @@ public:
 
 private:
 	void RefreshFeedback();
+	void HandleFaultState();
 	StepResult StepSoftwareControl();
 	int CheckWrite(int rc);
 
@@ -58,7 +63,14 @@ private:
 	models::MotorControl _target = models::NewtonMeter<float>{0};
 	std::optional<std::int64_t> _lastTick;
 	models::MotorReport _report{};
+	AngleUnwrapper _angleUnwrapper{};
 	bool _online = false;
+	bool _fault = false;
+	bool _unrecoverable = false;
+	bool _faultActionDone = false;
+	std::uint32_t _faultCode = 0;
+	std::uint8_t _faultRetryCount = 0;
+	std::int64_t _lastRecoveryMs = 0;
 	std::uint32_t _valid = 0;
 };
 
