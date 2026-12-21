@@ -99,12 +99,13 @@ public:
 
 	void Start() { detail::StartModule(_callbacks, C, _transmitter.Work()); }
 
-	/// 单线程提交，返回后可复用原数据。空间不足时整批丢弃。
-	detail::Input InSend;
-
 private:
 	detail::Callbacks _callbacks;
 	detail::Transmitter<C> _transmitter;
+
+public:
+	/// 单线程提交，返回后可复用原数据。空间不足时整批丢弃。
+	detail::Input InSend;
 };
 
 /**
@@ -135,13 +136,14 @@ public:
 
 	void Start() { detail::StartModule(_callbacks, C, _receiver, _transmitter.Work()); }
 
-	/// 单线程提交，返回后可复用原数据。空间不足时整批丢弃。
-	detail::Input InSend;
-
 private:
 	detail::Callbacks _callbacks;
 	detail::Storage<C> _storage{};
 	detail::Receiver _receiver;
 	detail::Transmitter<C> _transmitter;
+
+public:
+	/// 单线程提交，返回后可复用原数据。空间不足时整批丢弃。
+	detail::Input InSend;
 };
 } // namespace breeze::serial
