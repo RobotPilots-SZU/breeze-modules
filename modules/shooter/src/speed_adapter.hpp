@@ -6,6 +6,7 @@
 #pragma once
 
 #include <atomic>
+#include <breeze/models/game.hpp>
 #include <breeze/shooter/config.hpp>
 #include <etl/array.h>
 #include <etl/span.h>

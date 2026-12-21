@@ -12,7 +12,6 @@
 
 #pragma once
 
-#include <breeze/shooter/heat_limiter.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <etl/array.h>
@@ -129,6 +128,22 @@ struct FeedConfig
 	PidConfig SpeedPid;         ///< 复位与连发使用的独立速度环配置, 输入误差(°/s), 输出力矩(N·m)
 	FeedPositionConfig Position{RelativeFeedPosition{}}; ///< 相对等距弹位或绝对单圈弹位表
 	FeedShootConfig Shoot;                               ///< 拨弹配置
+};
+
+/**
+ * @brief 剩余热量分档配置; 系数均在 [0, 1] 内, 阈值从停止档到低档非递减.
+ * @note 停射后拨盘仍可能向前对齐弹位, NoShootHeatValue 应预留该动作的热量.
+ */
+struct ShootHeatLimitConfig
+{
+	bool AllowShootCountEnable{}; ///< 为零弹量禁止开始单发和连发
+	bool HeatLimitEnable{};       ///< 关闭时不分档, 目标速度原样输出
+	float HighHeatSpeedCoefficient{1.0f};
+	float LowHeatSpeedCoefficient{0.5f};      ///< 应用配置
+	float VeryLowHeatSpeedCoefficient{0.25f}; ///< 应用配置
+	std::uint16_t LowHeatValue{};             ///< 剩余热量不大于此值时进入低档
+	std::uint16_t VeryLowHeatValue{};         ///< 剩余热量不大于此值时进入极低档
+	std::uint16_t NoShootHeatValue{};         ///< 剩余热量不大于此值时禁止开始拨弹
 };
 
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER

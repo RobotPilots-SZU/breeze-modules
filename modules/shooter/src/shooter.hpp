@@ -14,6 +14,9 @@
 
 #include "feed.hpp"
 #include "fric.hpp"
+#ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
+#include "heat_limiter.hpp"
+#endif
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_SPEED_ADAPTER
 #include "speed_adapter.hpp"
 #endif
