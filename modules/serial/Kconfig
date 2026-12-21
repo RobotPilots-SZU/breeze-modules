@@ -16,7 +16,7 @@ if BREEZE_MODULE_SERIAL
 config SERIAL_STACK_SIZE
 	int "Serial work queue stack size (bytes)"
 	default 4096
-	range 128 65536
+	range 0 65535
 	help
 	  Default stack size per Worker. Include the stack required by synchronous OutReceive consumers.
 
