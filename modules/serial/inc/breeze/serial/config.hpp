@@ -1,6 +1,6 @@
 /**
  * @file config.hpp
- * @brief
+ * @brief UART 收发方向、模式和缓冲区配置。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -28,7 +28,7 @@ enum class Mode : std::uint8_t
 	None,
 	Async,     ///< UART Async API；DMA 普通/循环模式由设备树和驱动决定。
 	Interrupt, ///< IRQ/FIFO API，适用于普通 UART 和 USB CDC。
-	Polling,   ///< 工作线程轮询收发。
+	Polling,   ///< 首次接收轮询在启动线程执行，后续收发轮询在工作队列执行。
 };
 
 // NOLINTBEGIN(readability-magic-numbers)
@@ -41,9 +41,9 @@ struct Config
 	Mode RxMode = Mode::None;
 	/// Tx 和 TxRx 必须显式指定发送方式。
 	Mode TxMode = Mode::None;
-	/// 每个实例独占的字节队列，空间不足时整批丢弃。连续接收可预留多个 DMA 块的容量。
+	/// 接收队列容量（字节）。Async 和 Interrupt 空间不足时整批丢弃，Polling 等待队列腾出空间。
 	std::size_t RxQueueSize = 512;
-	/// 单线程提交，发送队列空间不足时整批丢弃。
+	/// 发送队列容量（字节），空间不足时整批丢弃。
 	std::size_t TxQueueSize = 512;
 	/// 接收故障后的重试间隔，单位 ms。
 	std::uint32_t RxRetryIntervalMs = 100;
@@ -57,7 +57,7 @@ struct Config
 	bool DoubleBuffer = true;
 
 	// Polling
-	/// 未读满一批时的轮询周期，单位 ms。
+	/// Polling 接收未读满一批时的轮询间隔，单位 ms。
 	std::uint32_t PollIntervalMs = 5;
 };
 // NOLINTEND(readability-magic-numbers)

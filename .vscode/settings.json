@@ -3,10 +3,11 @@
     "nixEnvSelector.nixFile": "${workspaceFolder}/flake.nix",
     "nixEnvSelector.useFlakes": true,
     "nixEnvSelector.flakeShell": "default",
-    "clangd.arguments": [
-        "--background-index",
-        "--completion-style=detailed"
-    ],
+    // "clangd.arguments": [
+    //     "--background-index",
+    //     "--completion-style=detailed",
+    //     "--query-driver=${userHome}/breeze-workspace/breeze-sdk/toolchain/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-*,/usr/bin/g++,/usr/bin/gcc"
+    // ],
     "cmake.configureOnOpen": false,
     "nrf-connect.applications": [
         "${workspaceFolder}/samples/motor"
