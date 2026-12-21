@@ -27,9 +27,15 @@ using breeze::serial::Config;
 using breeze::serial::Direction;
 using breeze::serial::Mode;
 using breeze::serial::Module;
+using breeze::serial::Worker;
+using breeze::serial::Workers;
+
+Worker<> testRx{"test_rx"}, testTx{"test_tx"};
+const Workers testWorkers{.Rx = testRx, .Tx = testTx};
+
 static_assert(Config{}.Dir == Direction::None && Config{}.RxMode == Mode::None && Config{}.TxMode == Mode::None);
 using RxOnly = Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}>;
-static_assert(std::is_constructible_v<RxOnly, const device&>);
+static_assert(!std::is_constructible_v<RxOnly, const device&>);
 static_assert(!std::is_copy_constructible_v<RxOnly> && !std::is_move_constructible_v<RxOnly>);
 template <typename T>
 concept HasSend = requires(T& port, etl::span<const std::uint8_t> bytes) { port.InSend(bytes); };
@@ -73,18 +79,19 @@ struct Entry
 	const std::uint8_t* Data = nullptr;
 };
 
-struct Recorder
+template <std::size_t EntriesCount, std::size_t Capacity>
+struct SerialRecorder
 {
 	k_spinlock Lock{};
 	k_sem Changed{};
 	k_sem Blocked{};
 	k_sem Release{};
-	std::array<Entry, 128> Entries{};
-	std::array<std::uint8_t, 4096> Stream{};
+	std::array<Entry, EntriesCount> Entries{};
+	std::array<std::uint8_t, Capacity> Stream{};
 	std::size_t ByteCount = 0;
 	std::size_t Count = 0;
 	bool BlockNext = false;
-	Recorder* Peer = nullptr;
+	SerialRecorder* Peer = nullptr;
 
 	ramen::Pushable<etl::span<const std::uint8_t>> Receive{[this](const auto& bytes) {
 		Entry entry{
@@ -116,7 +123,7 @@ struct Recorder
 		}
 	}};
 
-	Recorder()
+	SerialRecorder()
 	{
 		k_sem_init(&Changed, 0, std::numeric_limits<unsigned int>::max());
 		k_sem_init(&Blocked, 0, 1);
@@ -192,39 +199,47 @@ struct Recorder
 	}
 };
 
+using Recorder = SerialRecorder<128, 4096>;
+using WorkerRecorder = SerialRecorder<4, 4>;
+
 struct Harness
 {
 	template <std::size_t I>
-	using Async = Module<
-	    {.Dir = I == 0 ? Direction::TxRx : Direction::Rx,
-	     .RxMode = Mode::Async,
-	     .TxMode = I == 0 ? Mode::Async : Mode::None,
-	     .RxQueueSize = RING_SIZES[I],
-	     .TxQueueSize = 40,
-	     .RxRetryIntervalMs = RETRY_INTERVAL_MS,
-	     .RxBufferSize = BUFFER_SIZES[I]}>;
-	Async<0> First{*SerialTestDevice(0)};
-	Async<1> Second{*SerialTestDevice(1)};
-	Async<2> Third{*SerialTestDevice(2)};
+	using Async = Module<{
+	    .Dir = I == 0 ? Direction::TxRx : Direction::Rx,
+	    .RxMode = Mode::Async,
+	    .TxMode = I == 0 ? Mode::Async : Mode::None,
+	    .RxQueueSize = RING_SIZES[I],
+	    .TxQueueSize = 40,
+	    .RxRetryIntervalMs = RETRY_INTERVAL_MS,
+	    .RxBufferSize = BUFFER_SIZES[I]
+	}>;
+	Async<0> First{*SerialTestDevice(0), testWorkers};
+	Async<1> Second{*SerialTestDevice(1), testRx};
+	Async<2> Third{*SerialTestDevice(2), testRx};
 	std::array<Recorder, 3> Recorders{};
-	Module<{.Dir = Direction::TxRx, .RxMode = Mode::Interrupt, .TxMode = Mode::Interrupt}> Irq{*SerialTestDevice(3)};
-	Module<
-	    {.Dir = Direction::TxRx,
-	     .RxMode = Mode::Polling,
-	     .TxMode = Mode::Polling,
-	     .RxQueueSize = POLL_QUEUE_SIZE,
-	     .RxRetryIntervalMs = RETRY_INTERVAL_MS}>
-	    Poll{*SerialTestDevice(4)};
-	using SingleBuffer = Module<
-	    {.Dir = Direction::Rx,
-	     .RxMode = Mode::Async,
-	     .RxRetryIntervalMs = RETRY_INTERVAL_MS,
-	     .RxBufferSize = 64,
-	     .DoubleBuffer = false}>;
-	SingleBuffer Cyclic{*SerialTestDevice(5)};
-	SingleBuffer Single{*SerialTestDevice(6)};
+	Module<{.Dir = Direction::TxRx, .RxMode = Mode::Interrupt, .TxMode = Mode::Interrupt}> Irq{
+	    *SerialTestDevice(3), testWorkers
+	};
+	Module<{
+	    .Dir = Direction::TxRx,
+	    .RxMode = Mode::Polling,
+	    .TxMode = Mode::Polling,
+	    .RxQueueSize = POLL_QUEUE_SIZE,
+	    .RxRetryIntervalMs = RETRY_INTERVAL_MS
+	}>
+	    Poll{*SerialTestDevice(4), testWorkers};
+	using SingleBuffer = Module<{
+	    .Dir = Direction::Rx,
+	    .RxMode = Mode::Async,
+	    .RxRetryIntervalMs = RETRY_INTERVAL_MS,
+	    .RxBufferSize = 64,
+	    .DoubleBuffer = false
+	}>;
+	SingleBuffer Cyclic{*SerialTestDevice(5), testRx};
+	SingleBuffer Single{*SerialTestDevice(6), testRx};
 	Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxRetryIntervalMs = RETRY_INTERVAL_MS, .RxBufferSize = 64}>
-	    Dual{*SerialTestDevice(7)};
+	    Dual{*SerialTestDevice(7), testRx};
 	Recorder Extra{};
 
 #ifdef CONFIG_BREEZE_MODULE_REFEREE
@@ -265,6 +280,8 @@ Harness* harness = nullptr;
 
 void* Setup()
 {
+	testRx.Start();
+	testTx.Start();
 	static Harness state;
 	harness = &state;
 	return harness;
@@ -288,7 +305,7 @@ void Before(void*)
 ZTEST(serial, tx_only_ignores_data_before_start)
 {
 	const auto* dev = SerialTestDevice(23);
-	static TxOnly tx{*dev};
+	static TxOnly tx{*dev, testTx};
 	const std::uint8_t data[] = {1, 2};
 	tx.InSend({data, 1});
 	tx.Start();
@@ -303,7 +320,9 @@ ZTEST(serial, tx_only_ignores_data_before_start)
 ZTEST(serial, shared_irq_respects_start_and_rx_failure)
 {
 	const auto* dev = SerialTestDevice(24);
-	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Interrupt, .TxMode = Mode::Interrupt}> port{*dev};
+	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Interrupt, .TxMode = Mode::Interrupt}> port{
+	    *dev, testWorkers
+	};
 	auto& output = harness->Extra;
 	port.OutReceive >> output.Receive;
 	const std::uint8_t bytes[] = {1, 2, 3};
@@ -333,7 +352,7 @@ ZTEST(serial, polling_waits_for_space_in_small_queue)
 {
 	const auto* dev = SerialTestDevice(25);
 	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling, .RxQueueSize = 32, .PollIntervalMs = 2000}> port{
-	    *dev
+	    *dev, testRx
 	};
 	std::array<std::uint8_t, 128> bytes{};
 	std::iota(bytes.begin(), bytes.end(), 0);
@@ -392,7 +411,7 @@ ZTEST(serial, async_tx_waits_for_completion)
 template <Mode Rx, Mode Tx>
 void MixedLoopback(unsigned index)
 {
-	static Module<{.Dir = Direction::TxRx, .RxMode = Rx, .TxMode = Tx}> port{*SerialTestDevice(index)};
+	static Module<{.Dir = Direction::TxRx, .RxMode = Rx, .TxMode = Tx}> port{*SerialTestDevice(index), testWorkers};
 	auto& output = harness->Extra;
 	output.Reset();
 	port.OutReceive >> output.Receive;
@@ -464,7 +483,7 @@ ZTEST(serial, delivers_during_start_and_recovers_an_early_disable)
 {
 
 	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxQueueSize = 32, .RxBufferSize = 16}> receiver{
-	    *SerialTestDevice(8)
+	    *SerialTestDevice(8), testRx
 	};
 	receiver.OutReceive >> harness->Extra.Receive;
 	SerialTestFaults faults{};
@@ -839,7 +858,7 @@ ZTEST(serial, full_poll_batches_do_not_wait_for_interval)
 {
 	const auto* dev = SerialTestDevice(11);
 	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling, .RxQueueSize = 128, .PollIntervalMs = 2000}> receiver{
-	    *dev
+	    *dev, testRx
 	};
 	receiver.OutReceive >> harness->Extra.Receive;
 	std::array<std::uint8_t, 70> bytes{};
@@ -852,7 +871,7 @@ ZTEST(serial, full_poll_batches_do_not_wait_for_interval)
 ZTEST(serial, irq_error_disables_only_failed_port)
 {
 	const auto* dev = SerialTestDevice(12);
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt, .RxQueueSize = 32}> receiver{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt, .RxQueueSize = 32}> receiver{*dev, testRx};
 	receiver.Start();
 	SerialTestSetFaults(dev, {.FifoReadError = -EIO});
 	const std::uint8_t byte = 1;
@@ -864,7 +883,9 @@ ZTEST(serial, irq_error_disables_only_failed_port)
 ZTEST(serial, rejected_dma_memory_stops_without_restart)
 {
 	const auto* dev = SerialTestDevice(15);
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxQueueSize = 32, .RxBufferSize = 16}> receiver{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxQueueSize = 32, .RxBufferSize = 16}> receiver{
+	    *dev, testRx
+	};
 	receiver.Start();
 	SerialTestSetFaults(dev, {.BufferError = -EFAULT});
 	SerialTestRotate(dev);
@@ -876,14 +897,15 @@ ZTEST(serial, rejected_dma_memory_stops_without_restart)
 ZTEST(serial, persistent_dma_enable_error_stops_retries)
 {
 	const auto* dev = SerialTestDevice(16);
-	static Module<
-	    {.Dir = Direction::Rx,
-	     .RxMode = Mode::Async,
-	     .RxQueueSize = 32,
-	     .RxRetryIntervalMs = 5,
-	     .RxBufferSize = 32,
-	     .DoubleBuffer = false}>
-	    receiver{*dev};
+	static Module<{
+	    .Dir = Direction::Rx,
+	    .RxMode = Mode::Async,
+	    .RxQueueSize = 32,
+	    .RxRetryIntervalMs = 5,
+	    .RxBufferSize = 32,
+	    .DoubleBuffer = false
+	}>
+	    receiver{*dev, testRx};
 	receiver.Start();
 	SerialTestSetFaults(dev, {.EnableError = -EINVAL, .EnableFailures = 4});
 	SerialTestDisable(dev);
@@ -966,13 +988,14 @@ ZTEST(serial, startup_recovers_from_dma_enable_failure)
 	constexpr std::size_t RETRY_UART = 9;
 
 	const auto* dev = SerialTestDevice(RETRY_UART);
-	static Module<
-	    {.Dir = Direction::Rx,
-	     .RxMode = Mode::Async,
-	     .RxQueueSize = 128,
-	     .RxRetryIntervalMs = RETRY_INTERVAL_MS,
-	     .RxBufferSize = 32}>
-	    receiver{*dev};
+	static Module<{
+	    .Dir = Direction::Rx,
+	    .RxMode = Mode::Async,
+	    .RxQueueSize = 128,
+	    .RxRetryIntervalMs = RETRY_INTERVAL_MS,
+	    .RxBufferSize = 32
+	}>
+	    receiver{*dev, testRx};
 	receiver.OutReceive >> harness->Extra.Receive;
 	SerialTestFaults faults{};
 	faults.EnableError = -EFAULT;
@@ -990,7 +1013,7 @@ ZTEST(serial, startup_recovers_from_dma_enable_failure)
 ZTEST(serial, startup_retries_busy_callback_registration)
 {
 	const auto* dev = SerialTestDevice(18);
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}> receiver{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}> receiver{*dev, testRx};
 	SerialTestSetFaults(dev, {.CallbackError = -EBUSY, .CallbackFailures = 2});
 	receiver.Start();
 	zassert_equal(SerialTestCallbackCount(dev), 3);
@@ -1001,7 +1024,7 @@ ZTEST(serial, startup_retries_busy_callback_registration)
 ZTEST(serial, failed_async_rx_registration_keeps_polling_tx)
 {
 	const auto* dev = SerialTestDevice(27);
-	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Async, .TxMode = Mode::Polling}> port{*dev};
+	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Async, .TxMode = Mode::Polling}> port{*dev, testWorkers};
 	SerialTestSetFaults(dev, {.CallbackError = -EAGAIN, .CallbackFailures = 4});
 	port.Start();
 	zassert_equal(SerialTestCallbackCount(dev), 3);
@@ -1017,7 +1040,7 @@ ZTEST(serial, failed_async_rx_registration_keeps_polling_tx)
 ZTEST(serial, permanent_tx_registration_error_keeps_polling_rx)
 {
 	const auto* dev = SerialTestDevice(28);
-	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Polling, .TxMode = Mode::Async}> port{*dev};
+	static Module<{.Dir = Direction::TxRx, .RxMode = Mode::Polling, .TxMode = Mode::Async}> port{*dev, testWorkers};
 	port.OutReceive >> harness->Extra.Receive;
 	SerialTestSetFaults(dev, {.CallbackError = -ENOTSUP, .CallbackFailures = 1});
 	port.Start();
@@ -1032,7 +1055,7 @@ ZTEST(serial, permanent_tx_registration_error_keeps_polling_rx)
 ZTEST(serial, tx_only_registers_at_start)
 {
 	const auto* dev = SerialTestDevice(29);
-	static Module<{.Dir = Direction::Tx, .TxMode = Mode::Async}> port{*dev};
+	static Module<{.Dir = Direction::Tx, .TxMode = Mode::Async}> port{*dev, testTx};
 	zassert_equal(SerialTestCallbackCount(dev), 0);
 	port.Start();
 	zassert_equal(SerialTestCallbackCount(dev), 1);
@@ -1047,9 +1070,9 @@ ZTEST(serial, unsupported_modes_leave_reception_disabled)
 	constexpr std::size_t UNSUPPORTED_UART = 14;
 
 	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxBufferSize = 32}> async{
-	    *SerialTestDevice(UNSUPPORTED_UART)
+	    *SerialTestDevice(UNSUPPORTED_UART), testRx
 	};
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt}> irq{*SerialTestDevice(UNSUPPORTED_UART)};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt}> irq{*SerialTestDevice(UNSUPPORTED_UART), testRx};
 	async.Start();
 	irq.Start();
 	zassert_false(SerialTestCallbackRegistered(SerialTestDevice(UNSUPPORTED_UART)));
@@ -1059,9 +1082,9 @@ ZTEST(serial, unsupported_modes_leave_reception_disabled)
 ZTEST(serial, incomplete_rx_api_is_rejected_before_callback_registration)
 {
 	const auto* dev = SerialTestDevice(26);
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt}> irq{*dev};
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}> async{*dev};
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling}> poll{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Interrupt}> irq{*dev, testRx};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async}> async{*dev, testRx};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling}> poll{*dev, testRx};
 
 	irq.Start();
 	zassert_false(SerialTestCallbackRegistered(dev));
@@ -1071,7 +1094,7 @@ ZTEST(serial, incomplete_rx_api_is_rejected_before_callback_registration)
 	zassert_equal(SerialTestEnableCount(dev), 0);
 
 	// 单缓冲不需要 rx_buf_rsp。
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .DoubleBuffer = false}> single{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .DoubleBuffer = false}> single{*dev, testRx};
 	single.Start();
 	zassert_true(SerialTestCallbackRegistered(dev));
 	zassert_equal(SerialTestEnableCount(dev), 1);
@@ -1081,7 +1104,7 @@ ZTEST(serial, default_storage_uses_config_lengths)
 {
 	static_assert(Config{}.RxQueueSize == 512 && Config{}.RxBufferSize == 512);
 	const auto* dev = SerialTestDevice(17);
-	static RxOnly receiver{*dev};
+	static RxOnly receiver{*dev, testRx};
 	receiver.Start();
 	zassert_equal(SerialTestBufferSize(dev), Config{}.RxBufferSize);
 	zassert_ok(SerialTestWaitSupplied(dev));
@@ -1106,7 +1129,7 @@ ZTEST(serial, unready_device_stays_disabled)
 	constexpr std::size_t UNREADY_UART = 10;
 
 	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Async, .RxBufferSize = 32}> receiver{
-	    *SerialTestDevice(UNREADY_UART)
+	    *SerialTestDevice(UNREADY_UART), testRx
 	};
 	receiver.Start();
 	zassert_false(SerialTestCallbackRegistered(SerialTestDevice(UNREADY_UART)));
@@ -1118,7 +1141,7 @@ ZTEST(serial, polling_start_preserves_prefix_and_retries)
 	constexpr std::size_t POLL_FAULT_UART = 13;
 
 	const auto* dev = SerialTestDevice(POLL_FAULT_UART);
-	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling, .RxQueueSize = 64}> receiver{*dev};
+	static Module<{.Dir = Direction::Rx, .RxMode = Mode::Polling, .RxQueueSize = 64}> receiver{*dev, testRx};
 	receiver.OutReceive >> harness->Extra.Receive;
 	SerialTestFaults faults{};
 	faults.PollError = -EBUSY;
@@ -1334,6 +1357,199 @@ ZTEST(serial, split_uart_chunks_reach_the_referee_parser)
 	zassert_equal(state.Remain.Value, REMAINING_SECONDS);
 }
 #endif
+
+static_assert(!std::is_constructible_v<TxOnly, const device&>);
+static_assert(!std::is_constructible_v<Duplex, const device&>);
+static_assert(std::is_constructible_v<RxOnly, const device&, k_work_q&>);
+static_assert(!std::is_copy_constructible_v<Worker<>> && !std::is_move_constructible_v<Worker<>>);
+static_assert(std::is_nothrow_convertible_v<Worker<2048>&, k_work_q&>);
+static_assert(!std::is_convertible_v<const Worker<>&, k_work_q&>);
+static_assert(!std::is_constructible_v<RxOnly, const device&, Worker<>&&>);
+template <typename T>
+concept PartialRx = requires(T& worker) { Workers{.Rx = worker}; };
+template <typename T>
+concept PartialTx = requires(T& worker) { Workers{.Tx = worker}; };
+static_assert(!PartialRx<Worker<>> && !PartialTx<Worker<>>);
+
+ZTEST(serial, worker_explicit_start)
+{
+	static Worker<2048> worker{"explicit", 3};
+	k_work_q& queue = worker;
+	zassert_is_null(k_work_queue_thread_get(&queue));
+	worker.Start();
+	const auto thread = k_work_queue_thread_get(&queue);
+	zassert_not_null(thread);
+	zassert_equal(k_thread_priority_get(thread), 3);
+#if !CONFIG_ASSERT_MODULE_DEFAULT_LEVEL
+	worker.Start();
+	zassert_equal(k_work_queue_thread_get(&queue), thread);
+#endif
+}
+
+ZTEST(serial, worker_bindings)
+{
+	using Port = Module<{.Dir = Direction::TxRx, .RxMode = Mode::Async, .TxMode = Mode::Polling}>;
+	static Worker<> fast{"fast", 2};
+	static Worker<4096> slow{"slow", 4};
+	static Port first{*SerialTestDevice(30), {.Rx = fast, .Tx = fast}};
+	static Port second{*SerialTestDevice(31), {.Rx = fast, .Tx = slow}};
+	static Port third{*SerialTestDevice(32), {.Rx = slow, .Tx = testTx}};
+	static Port fourth{*SerialTestDevice(33), {.Rx = testRx, .Tx = slow}};
+	static Port fifth{*SerialTestDevice(34), testWorkers};
+	fast.Start();
+	slow.Start();
+	static std::array<WorkerRecorder, 5> rx{};
+	static std::array<WorkerRecorder, 5> tx{};
+	const std::array ports{&first, &second, &third, &fourth, &fifth};
+	SerialTestFaults faults{};
+	// 字节值标识端口，在驱动入口记录工作线程，避免把 ISR 当作发送线程。
+	faults.OnPollOut = [](unsigned char byte) {
+		zassert_true(byte < tx.size());
+		tx[byte].Receive({&byte, 1});
+	};
+	for (std::uint8_t i = 0; i < ports.size(); ++i)
+	{
+		SerialTestSetFaults(SerialTestDevice(30 + i), faults);
+		ports[i]->OutReceive >> rx[i].Receive;
+		ports[i]->Start();
+		ports[i]->InSend({&i, 1});
+		rx[i].Wait(1);
+	}
+	const auto fastThread = rx[0].At(0).Thread;
+	const auto slowThread = rx[2].At(0).Thread;
+	zassert_equal(k_thread_priority_get(fastThread), 2);
+	zassert_equal(k_thread_priority_get(slowThread), 4);
+	zassert_not_equal(fastThread, slowThread);
+	zassert_equal(tx[0].At(0).Thread, fastThread);
+	zassert_equal(rx[1].At(0).Thread, fastThread);
+	zassert_equal(tx[1].At(0).Thread, slowThread);
+	zassert_equal(tx[3].At(0).Thread, slowThread);
+	zassert_equal(rx[3].At(0).Thread, rx[4].At(0).Thread);
+	zassert_equal(tx[2].At(0).Thread, tx[4].At(0).Thread);
+	zassert_not_equal(tx[4].At(0).Thread, rx[4].At(0).Thread);
+}
+
+ZTEST(serial, rx_worker_isolation)
+{
+	static Worker<> isolated{"isolated_rx"};
+	static RxOnly port{*SerialTestDevice(38), isolated};
+	static WorkerRecorder output;
+	port.OutReceive >> output.Receive;
+	isolated.Start();
+	port.Start();
+
+	auto& blocked = harness->Recorders[0];
+	blocked.Block();
+	const std::uint8_t byte = 1;
+	SerialTestFeed(SerialTestDevice(0), &byte, 1, 0);
+	const int entered = k_sem_take(&blocked.Blocked, K_SECONDS(1));
+	SerialTestFeed(SerialTestDevice(1), &byte, 1, 0);
+	SerialTestFeed(SerialTestDevice(38), &byte, 1, 0);
+	const int delivered = k_sem_take(&output.Changed, K_SECONDS(1));
+	const auto queued = harness->Recorders[1].Size();
+	k_sem_give(&blocked.Release);
+	zassert_ok(entered);
+	zassert_ok(delivered);
+	zassert_equal(queued, 0);
+	harness->Recorders[1].Wait(1);
+}
+
+ZTEST(serial, tx_worker_isolation)
+{
+	static Worker<> isolated{"isolated_tx"};
+	static TxOnly port{*SerialTestDevice(39), isolated};
+	static WorkerRecorder blocked;
+	SerialTestFaults faults{};
+	faults.OnPollOut = [](unsigned char byte) { blocked.Receive({&byte, 1}); };
+	SerialTestSetFaults(SerialTestDevice(39), faults);
+	isolated.Start();
+	port.Start();
+	const std::uint8_t byte = 1;
+	blocked.Block();
+	port.InSend({&byte, 1});
+	const int entered = k_sem_take(&blocked.Blocked, K_SECONDS(1));
+	harness->First.InSend({&byte, 1});
+	const int delivered = k_sem_take(&harness->Recorders[0].Changed, K_SECONDS(1));
+	k_sem_give(&blocked.Release);
+	zassert_ok(entered);
+	zassert_ok(delivered);
+}
+
+ZTEST(serial, invalid_workers_prevent_uart_registration)
+{
+	static Worker<> missingName{nullptr};
+	static Worker<> negative{"negative", -1};
+	static Worker<> tooHigh{"invalid", CONFIG_NUM_PREEMPT_PRIORITIES};
+	static RxOnly a{*SerialTestDevice(35), missingName};
+	static RxOnly b{*SerialTestDevice(36), negative};
+	static Duplex c{*SerialTestDevice(37), {.Rx = testRx, .Tx = tooHigh}};
+	missingName.Start();
+	negative.Start();
+	tooHigh.Start();
+	a.Start();
+	b.Start();
+	c.Start();
+	for (unsigned i = 35; i <= 37; ++i)
+	{
+		zassert_equal(SerialTestCallbackCount(SerialTestDevice(i)), 0);
+	}
+}
+
+ZTEST(serial, unstarted_worker_prevents_start)
+{
+	static Worker<> worker{"unstarted"};
+	static RxOnly port{*SerialTestDevice(41), worker};
+	port.Start();
+	zassert_equal(SerialTestCallbackCount(SerialTestDevice(41)), 0);
+}
+
+ZTEST(serial, accepts_raw_work_queue)
+{
+	static RxOnly port{*SerialTestDevice(42), k_sys_work_q};
+	static WorkerRecorder output;
+	port.OutReceive >> output.Receive;
+	port.Start();
+	const std::uint8_t byte = 1;
+	SerialTestFeed(SerialTestDevice(42), &byte, 1, 0);
+	output.Wait(1);
+	zassert_equal(output.At(0).Thread, k_work_queue_thread_get(&k_sys_work_q));
+}
+
+ZTEST(serial, retries_use_bound_workers)
+{
+	static Worker<> rx{"retry_rx", 3}, tx{"retry_tx", 4};
+	static Module<{
+	    .Dir = Direction::TxRx, .RxMode = Mode::Async, .TxMode = Mode::Async, .RxRetryIntervalMs = RETRY_INTERVAL_MS
+	}>
+	    port{*SerialTestDevice(40), {.Rx = rx, .Tx = tx}};
+	static WorkerRecorder enabled, sent, received;
+	SerialTestFaults faults{};
+	faults.EnableError = -EFAULT;
+	faults.EnableFailures = 1;
+	faults.TxBusy = 1;
+	faults.OnEnable = [](const device*) {
+		const std::uint8_t marker = 1;
+		enabled.Receive({&marker, 1});
+	};
+	faults.OnAsyncTx = [] {
+		const std::uint8_t marker = 2;
+		sent.Receive({&marker, 1});
+	};
+	SerialTestSetFaults(SerialTestDevice(40), faults);
+	port.OutReceive >> received.Receive;
+	rx.Start();
+	tx.Start();
+	port.Start();
+	enabled.Wait(1);
+	const std::uint8_t byte = 3;
+	port.InSend({&byte, 1});
+	received.Wait(1);
+	zassert_equal(enabled.At(0).Thread, received.At(0).Thread);
+	zassert_equal(k_thread_priority_get(enabled.At(0).Thread), 3);
+	zassert_equal(sent.Size(), 2);
+	zassert_equal(sent.At(0).Thread, sent.At(1).Thread);
+	zassert_equal(k_thread_priority_get(sent.At(1).Thread), 4);
+}
 
 ZTEST_SUITE(serial, nullptr, Setup, Before, nullptr, nullptr);
 

@@ -12,9 +12,29 @@ namespace
 using namespace breeze::serial;
 constexpr Mode mode = SERIAL_TEST_ASYNC ? Mode::Async : Mode::Interrupt;
 constexpr Config config{.Dir = Direction::TxRx, .RxMode = mode, .TxMode = mode};
+#if SERIAL_TEST_WORKERS == 0
+Worker<> rx{"serial_rx"}, tx{"serial_tx"};
+Workers workers8{.Rx = rx, .Tx = tx}, workers9 = workers8;
+Worker<>* const workers[] = {&rx, &tx};
+#elif SERIAL_TEST_WORKERS == 1
+Worker<> rx8Worker{"rx8"}, rx9Worker{"rx9"}, tx{"serial_tx"};
+Workers workers8{.Rx = rx8Worker, .Tx = tx}, workers9{.Rx = rx9Worker, .Tx = tx};
+Worker<>* const workers[] = {&rx8Worker, &rx9Worker, &tx};
+#elif SERIAL_TEST_WORKERS == 2
+Worker<> rx{"serial_rx"}, tx8Worker{"tx8"}, tx9Worker{"tx9"};
+Workers workers8{.Rx = rx, .Tx = tx8Worker}, workers9{.Rx = rx, .Tx = tx9Worker};
+Worker<>* const workers[] = {&rx, &tx8Worker, &tx9Worker};
+#elif SERIAL_TEST_WORKERS == 3
+Worker<> shared{"uart8_9"};
+Workers workers8{.Rx = shared, .Tx = shared}, workers9 = workers8;
+Worker<>* const workers[] = {&shared};
+#else
+#error "Invalid SERIAL_TEST_WORKERS"
+#endif
+
 // MC02 的 DMA 收发缓冲区必须位于非缓存区。
-__nocache Module<config> uart8{*DEVICE_DT_GET(DT_NODELABEL(uart8))};
-__nocache Module<config> uart9{*DEVICE_DT_GET(DT_NODELABEL(uart9))};
+__nocache Module<config> uart8{*DEVICE_DT_GET(DT_NODELABEL(uart8)), workers8};
+__nocache Module<config> uart9{*DEVICE_DT_GET(DT_NODELABEL(uart9)), workers9};
 
 K_MUTEX_DEFINE(lock);
 struct Capture
@@ -55,8 +75,9 @@ bool Check(const char* path, Bytes tx, const Capture& rx, volatile LinkWatch& wa
 	char sent[2 * RawSize + 1], received[2 * RawSize + 1];
 	bin2hex(tx.data(), RawSize, sent, sizeof(sent));
 	bin2hex(rx.data, MIN(rx.length, RawSize), received, sizeof(received));
-	printk("%s TX=%s RX=%s (%u B) %s failures=%u\n", path, sent, received, rx.length, ok ? "PASS" : "FAIL",
-	       watch.failures);
+	printk(
+	    "%s TX=%s RX=%s (%u B) %s failures=%u\n", path, sent, received, rx.length, ok ? "PASS" : "FAIL", watch.failures
+	);
 	return ok;
 }
 } // namespace
@@ -66,6 +87,10 @@ void InitRaw()
 	printk("UART8 <-> UART9: %s\n", SERIAL_TEST_ASYNC ? "Async DMA" : "Interrupt");
 	uart8.OutReceive >> on8;
 	uart9.OutReceive >> on9;
+	for (auto* worker : workers)
+	{
+		worker->Start();
+	}
 	uart8.Start();
 	uart9.Start();
 }
