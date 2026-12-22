@@ -47,3 +47,16 @@ RTT 打印的是模型枚举值，协议阶段 4 对应 `InMatch`（枚举值 5�
 调试停在 `main` 时按 F5 继续，在 MCU Debug 的 `Zephyr RTT` 查看每帧解析结果、发送值和每轮 PASS/FAIL。
 
 在 Live Watch 添加 `serialWatch` 并展开，或直接添加字段。两种模式都有轮次 `round`、累计字节数 `txBytes` 和 `rxBytes`、本轮结果 `passed`。裁判模式还提供模拟发送值 `remain`、`hp`、`power`、`heat`、`x`、`y`、`angle`、`cooling`、`attack`、`ammo` 和 `gold`。即使回环线未接，发送值也会变化，接收是否成功以 `passed` 为准。
+
+## 双向测试的线程分组
+
+在 `loopback.hpp` 中设置 `SERIAL_TEST_WORKERS`，此选项仅在 `SERIAL_TEST_REFEREE=0` 时生效。
+
+| 值 | UART8 / UART9 接收 | UART8 / UART9 发送 |
+| --- | --- | --- |
+| 0（默认） | 共享 serial_rx | 共享 serial_tx |
+| 1 | 独立 rx8、rx9 | 共享 serial_tx |
+| 2 | 共享 serial_rx | 独立 tx8、tx9 |
+| 3 | 全部收发共用 uart8_9 | 同一条 uart8_9 |
+
+应用层在连接端口后先启动所有 Worker，再启动 UART8 和 UART9。Worker 保持在普通静态存储区，DMA 缓冲仍随 Module 位于 `__nocache` 区。可通过调试器查看线程名称并按原有双向回环流程比较结果。

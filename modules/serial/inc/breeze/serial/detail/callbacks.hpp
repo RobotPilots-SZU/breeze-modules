@@ -1,6 +1,6 @@
 /**
  * @file callbacks.hpp
- * @brief
+ * @brief 将同一 UART 的驱动回调分发给收发两端。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)

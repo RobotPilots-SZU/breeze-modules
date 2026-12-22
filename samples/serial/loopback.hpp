@@ -5,6 +5,8 @@
 #define SERIAL_TEST_REFEREE 0
 // 仅双向测试，0：Interrupt，1：Async DMA。
 #define SERIAL_TEST_ASYNC 1
+// 0：共享接收和共享发送，1：独立接收，2：独立发送，3：全部收发共用。
+#define SERIAL_TEST_WORKERS 0
 
 #include <cstdint>
 #include <etl/span.h>

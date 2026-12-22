@@ -1,6 +1,6 @@
 /**
  * @file receiver.cpp
- * @brief 在串口专用工作队列交付 UART 接收数据。
+ * @brief 在绑定的工作队列上交付 UART 字节流并处理接收恢复。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -16,27 +16,12 @@
 #include <new>
 #include <type_traits>
 #include <zephyr/drivers/uart.h>
-#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-
-#include "worker.hpp"
 
 namespace breeze::serial
 {
 LOG_MODULE_REGISTER(breeze_serial);
-
-namespace
-{
-K_KERNEL_STACK_DEFINE(serialStack, CONFIG_SERIAL_STACK_SIZE);
-k_work_q serialQueue{};
-
-int InitQueue()
-{
-	return detail::InitWorker(serialQueue, serialStack, K_KERNEL_STACK_SIZEOF(serialStack), "serial_rx");
-}
-SYS_INIT(InitQueue, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
-} // namespace
 
 namespace detail
 {
@@ -49,6 +34,7 @@ struct Receiver::Impl
 		Stopped,
 		Disabling,
 	};
+	k_work_q* const worker;
 	Output* const output;
 	const device* const uart;
 	const Config* const settings;
@@ -59,18 +45,22 @@ struct Receiver::Impl
 	    settings->RxMode == Mode::Async
 	        ? settings->RxBufferSize
 	        : std::min(ring->capacity(), settings->RxMode == Mode::Polling ? POLL_CHUNK : IRQ_CHUNK);
-	bool inUse[2]{};
-	std::uint8_t enableFailures = 0;
-	std::atomic<bool> failed{};
-	std::atomic<bool> irqEnabled{};
-	bool pollWaiting = false;
 	k_spinlock Lock{};
 	k_work DeliveryWork{};
 	k_work_delayable RxWork{};
+	std::atomic<bool> failed{};
+
+	// Async：inUse 跟踪交给驱动或正在提交的缓冲区，收到 RELEASED 或提交失败后才可复用。
 	RxState State = RxState::Disabled;
-	bool Submitting = false;
-	bool Requested = false;
+	bool inUse[2]{};
+	bool Submitting = false; ///< 驱动调用尚未返回，回调可更新状态，但不能再次提交缓冲区。
+	bool Requested = false;  ///< 驱动已请求下一块缓冲区，可能仍在等空闲块。
+	std::uint8_t enableFailures = 0;
 	k_timepoint_t EnableAfter = sys_timepoint_calc(K_NO_WAIT);
+
+	// 中断使能和轮询背压。
+	std::atomic<bool> irqEnabled{};
+	bool pollWaiting = false;
 
 	void Init()
 	{
@@ -90,7 +80,7 @@ struct Receiver::Impl
 
 	void ScheduleRx(k_timeout_t delay)
 	{
-		if (const int rc = k_work_schedule_for_queue(&serialQueue, &RxWork, delay); rc < 0)
+		if (const int rc = k_work_schedule_for_queue(worker, &RxWork, delay); rc < 0)
 		{
 			Fail("schedule RX", rc);
 		}
@@ -98,7 +88,7 @@ struct Receiver::Impl
 
 	void SubmitDelivery()
 	{
-		if (const int rc = k_work_submit_to_queue(&serialQueue, &DeliveryWork); rc < 0)
+		if (const int rc = k_work_submit_to_queue(worker, &DeliveryWork); rc < 0)
 		{
 			Fail("submit delivery", rc);
 		}
@@ -131,7 +121,7 @@ struct Receiver::Impl
 
 	void Poll()
 	{
-		// Poll 是唯一生产者。满队列由 Deliver 释放空间后唤醒。
+		// 队列满时暂停轮询，由 Deliver 释放空间后重新调度。
 		std::size_t limit = 0;
 		K_SPINLOCK(&Lock)
 		{
@@ -198,7 +188,7 @@ struct Receiver::Impl
 		return result;
 	}
 
-	// 只在锁内预占缓冲区。驱动可能在返回前同步发出新的请求或释放通知。
+	// 锁内预占缓冲区，锁外调用驱动。返回后继续处理同步回调留下的请求。
 	void ServiceRx()
 	{
 		for (;;)
@@ -379,7 +369,7 @@ struct Receiver::Impl
 			{
 				return;
 			}
-			// 配置或内存错误只做有限次重试，避免永久空转。
+			// 忙时持续重试。配置或内存错误累计 3 次后停收，成功使能时计数清零。
 			if (result != -EBUSY && result != -EAGAIN &&
 			    ((result != -EFAULT && result != -EINVAL) || ++enableFailures >= 3))
 			{
@@ -403,7 +393,7 @@ struct Receiver::Impl
 		{
 			if (!queue.empty())
 			{
-				// ETL 额外保留一个槽位。只借出回绕前的连续段，回调结束后再释放。
+				// ETL 额外保留一个槽位。仅借出回绕前的连续段，回调返回后再出队，防止生产者覆盖。
 				const auto contiguous = queue.capacity() + 1 - queue.begin().get_index();
 				bytes = {&queue.front(), std::min({queue.capacity() / 2, queue.size(), contiguous})};
 			}
@@ -440,9 +430,10 @@ Receiver::Receiver(
     etl::icircular_buffer<std::uint8_t>& queue,
     std::uint8_t* first,
     std::uint8_t* second,
-    Callbacks& callbacks
+    Callbacks& callbacks,
+    k_work_q& worker
 )
-    : _impl(*::new (_storage) Impl{&output, &uart, &settings, &queue, {first, second}})
+    : _impl(*::new (_storage) Impl{&worker, &output, &uart, &settings, &queue, {first, second}})
 {
 	static_assert(std::is_standard_layout_v<Impl>);
 	static_assert(sizeof(Impl) <= sizeof(_storage));
@@ -455,6 +446,7 @@ Receiver::Receiver(
 }
 
 Receiver::~Receiver() { std::destroy_at(&_impl); }
+k_work_q& Receiver::Queue() const noexcept { return *_impl.worker; }
 void Receiver::Start() { _impl.RunRx(); }
 } // namespace detail
 } // namespace breeze::serial

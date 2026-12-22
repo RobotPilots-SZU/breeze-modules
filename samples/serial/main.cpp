@@ -11,15 +11,16 @@ volatile SerialWatch serialWatch{};
 namespace
 {
 
+breeze::serial::Worker<> refereeRx{"referee_rx"}, refereeTx{"referee_tx"};
 const auto* const tx = DEVICE_DT_GET(DT_NODELABEL(uart8));
 breeze::serial::Module<{.Dir = breeze::serial::Direction::Tx, .TxMode = breeze::serial::Mode::Interrupt}> transmitter{
-    *tx
+    *tx, refereeTx
 };
 constexpr breeze::serial::Config rxConfig{
     .Dir = breeze::serial::Direction::Rx,
     .RxMode = breeze::serial::Mode::Interrupt
 };
-breeze::serial::Module<rxConfig> serial{*DEVICE_DT_GET(DT_NODELABEL(uart9))};
+breeze::serial::Module<rxConfig> serial{*DEVICE_DT_GET(DT_NODELABEL(uart9)), refereeRx};
 
 // 一次发送可能触发多次回调，按连续字节流校验。
 K_MUTEX_DEFINE(lock);
@@ -84,6 +85,8 @@ int main()
 	}
 #if SERIAL_TEST_REFEREE
 	serial.OutReceive >> onReceive;
+	refereeRx.Start();
+	refereeTx.Start();
 	serial.Start();
 	transmitter.Start();
 #else

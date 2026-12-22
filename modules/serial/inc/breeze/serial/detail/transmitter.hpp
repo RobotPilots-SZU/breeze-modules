@@ -1,6 +1,6 @@
 /**
  * @file transmitter.hpp
- * @brief
+ * @brief 发送队列、分块缓冲区和工作项。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -21,7 +21,14 @@ namespace breeze::serial::detail
 struct TxWork
 {
 	using Queue = etl::iqueue_spsc_atomic<std::uint8_t>;
-	TxWork(const device& uart, Queue& queue, Mode mode, Callbacks& callbacks, etl::span<std::uint8_t> block);
+	TxWork(
+	    const device& uart,
+	    Queue& queue,
+	    Mode mode,
+	    Callbacks& callbacks,
+	    etl::span<std::uint8_t> block,
+	    k_work_q& worker
+	);
 	void Send(etl::span<const std::uint8_t> bytes);
 	void Submit(k_timeout_t delay = K_NO_WAIT);
 	void Run();
@@ -32,11 +39,12 @@ struct TxWork
 
 	const device* const Uart;
 	Queue* const Pending;
+	k_work_q* const Worker;
 	const Mode Method;
 	etl::span<std::uint8_t> Block;
 	k_work_delayable Work{};
-	std::atomic<bool> Enabled{};
-	std::atomic<bool> Active{};
+	std::atomic<bool> Enabled{}; ///< 允许提交数据，永久故障后关闭。
+	std::atomic<bool> Active{};  ///< 非轮询发送进行中，工作线程须等待驱动回调移交发送块。
 	unsigned Retries = 0;
 	k_timepoint_t RetryAfter{};
 	std::size_t Offset = 0;
@@ -58,11 +66,10 @@ class Transmitter
 	TxWork _work;
 
 public:
-	Transmitter(const device& uart, Callbacks& callbacks)
-	    : _work(uart, _queue, C.TxMode, callbacks, _block)
+	Transmitter(const device& uart, Callbacks& callbacks, k_work_q& worker)
+	    : _work(uart, _queue, C.TxMode, callbacks, _block, worker)
 	{}
 
-	void Start() { _work.Enabled = true; }
-	void Send(etl::span<const std::uint8_t> bytes) { _work.Send(bytes); }
+	TxWork& Work() { return _work; }
 };
 } // namespace breeze::serial::detail

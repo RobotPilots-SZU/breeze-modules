@@ -384,6 +384,12 @@ static void IrqDisable(const struct device* dev)
 static void PollOut(const struct device* dev, unsigned char byte)
 {
 	struct FakeUart* data = dev->data;
+	void (*onPollOut)(unsigned char) = NULL;
+	K_SPINLOCK(&data->Lock) { onPollOut = data->Faults.OnPollOut; }
+	if (onPollOut)
+	{
+		onPollOut(byte);
+	}
 	if (data->Callback)
 	{
 		SerialTestFeedThread(dev, &byte, 1, 0);
@@ -398,6 +404,10 @@ static int AsyncTx(const struct device* dev, const uint8_t* bytes, size_t length
 {
 	ARG_UNUSED(timeout);
 	struct FakeUart* data = dev->data;
+	if (data->Faults.OnAsyncTx)
+	{
+		data->Faults.OnAsyncTx();
+	}
 	if (data->Faults.TxBusy)
 	{
 		--data->Faults.TxBusy;
@@ -483,7 +493,7 @@ static DEVICE_API(uart, api) = {
 
 enum
 {
-	SerialTestPortCount = 30,
+	SerialTestPortCount = 43,
 	UnreadyPort = 10,
 };
 static struct FakeUart ports[SerialTestPortCount] = {[UnreadyPort] = {.FailInit = true}};
@@ -522,6 +532,19 @@ SERIAL_TEST_DEVICE(25);
 SERIAL_TEST_DEVICE(27);
 SERIAL_TEST_DEVICE(28);
 SERIAL_TEST_DEVICE(29);
+SERIAL_TEST_DEVICE(30);
+SERIAL_TEST_DEVICE(31);
+SERIAL_TEST_DEVICE(32);
+SERIAL_TEST_DEVICE(33);
+SERIAL_TEST_DEVICE(34);
+SERIAL_TEST_DEVICE(35);
+SERIAL_TEST_DEVICE(36);
+SERIAL_TEST_DEVICE(37);
+SERIAL_TEST_DEVICE(38);
+SERIAL_TEST_DEVICE(39);
+SERIAL_TEST_DEVICE(40);
+SERIAL_TEST_DEVICE(41);
+SERIAL_TEST_DEVICE(42);
 
 static DEVICE_API(uart, unsupportedApi) = {.poll_in = PollIn};
 DEVICE_DEFINE(
@@ -547,7 +570,15 @@ static DEVICE_API(uart, partialApi) = {
     .rx_disable = Disable,
 };
 DEVICE_DEFINE(
-    serial_test_26, "serial_test_26", Init, NULL, &ports[26], NULL, POST_KERNEL, CONFIG_SERIAL_INIT_PRIORITY, &partialApi
+    serial_test_26,
+    "serial_test_26",
+    Init,
+    NULL,
+    &ports[26],
+    NULL,
+    POST_KERNEL,
+    CONFIG_SERIAL_INIT_PRIORITY,
+    &partialApi
 );
 
 const struct device* SerialTestDevice(size_t index)
@@ -560,7 +591,10 @@ const struct device* SerialTestDevice(size_t index)
 	    DEVICE_GET(serial_test_16), DEVICE_GET(serial_test_17), DEVICE_GET(serial_test_18), DEVICE_GET(serial_test_19),
 	    DEVICE_GET(serial_test_20), DEVICE_GET(serial_test_21), DEVICE_GET(serial_test_22), DEVICE_GET(serial_test_23),
 	    DEVICE_GET(serial_test_24), DEVICE_GET(serial_test_25), DEVICE_GET(serial_test_26), DEVICE_GET(serial_test_27),
-	    DEVICE_GET(serial_test_28), DEVICE_GET(serial_test_29),
+	    DEVICE_GET(serial_test_28), DEVICE_GET(serial_test_29), DEVICE_GET(serial_test_30), DEVICE_GET(serial_test_31),
+	    DEVICE_GET(serial_test_32), DEVICE_GET(serial_test_33), DEVICE_GET(serial_test_34), DEVICE_GET(serial_test_35),
+	    DEVICE_GET(serial_test_36), DEVICE_GET(serial_test_37), DEVICE_GET(serial_test_38), DEVICE_GET(serial_test_39),
+	    DEVICE_GET(serial_test_40), DEVICE_GET(serial_test_41), DEVICE_GET(serial_test_42),
 	};
 	return devices[index];
 }

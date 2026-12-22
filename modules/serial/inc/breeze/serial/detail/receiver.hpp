@@ -1,6 +1,6 @@
 /**
  * @file receiver.hpp
- * @brief
+ * @brief 按配置分配接收队列和 DMA 缓冲区。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -16,6 +16,7 @@
 #include <ramen.hpp>
 #include <type_traits>
 #include <zephyr/device.h>
+#include <zephyr/kernel.h>
 
 namespace breeze::serial::detail
 {
@@ -70,13 +71,14 @@ class Receiver
 {
 public:
 	template <Config C>
-	Receiver(const device& uart, Output& output, Storage<C>& storage, Callbacks& callbacks)
-	    : Receiver(uart, C, output, storage.Queue, storage.Buffer(0), storage.Buffer(1), callbacks)
+	Receiver(const device& uart, Output& output, Storage<C>& storage, Callbacks& callbacks, k_work_q& worker)
+	    : Receiver(uart, C, output, storage.Queue, storage.Buffer(0), storage.Buffer(1), callbacks, worker)
 	{}
 	~Receiver();
 	Receiver(const Receiver&) = delete;
 	Receiver& operator=(const Receiver&) = delete;
 	void Start();
+	k_work_q& Queue() const noexcept;
 
 private:
 	Receiver(
@@ -86,7 +88,8 @@ private:
 	    etl::icircular_buffer<std::uint8_t>& queue,
 	    std::uint8_t* first,
 	    std::uint8_t* second,
-	    Callbacks& callbacks
+	    Callbacks& callbacks,
+	    k_work_q& worker
 	);
 
 	struct Impl;

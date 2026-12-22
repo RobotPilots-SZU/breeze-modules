@@ -1,6 +1,6 @@
 /**
  * @file transmitter.cpp
- * @brief
+ * @brief 按发送模式调度数据、处理完成通知和重试。
  * @version 0.1
  *
  * @author X-haito (2565975695@qq.com)
@@ -8,29 +8,26 @@
  * @copyright Copyright (c) 2026 RobotPilots-SZU.
  * @license SPDX-License-Identifier: Apache-2.0
  */
-#include <breeze/serial/detail/transmitter.hpp>
+#include <breeze/serial/module.hpp>
 #include <type_traits>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/logging/log.h>
-
-#include "worker.hpp"
 
 namespace breeze::serial::detail
 {
 LOG_MODULE_REGISTER(breeze_serial_tx);
 
-namespace
-{
-K_KERNEL_STACK_DEFINE(txStack, CONFIG_SERIAL_STACK_SIZE);
-k_work_q txQueue{};
-
-int InitTx() { return InitWorker(txQueue, txStack, K_KERNEL_STACK_SIZEOF(txStack), "serial_tx"); }
-SYS_INIT(InitTx, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
-} // namespace
-
-TxWork::TxWork(const device& uart, Queue& queue, Mode mode, Callbacks& callbacks, etl::span<std::uint8_t> block)
+TxWork::TxWork(
+    const device& uart,
+    Queue& queue,
+    Mode mode,
+    Callbacks& callbacks,
+    etl::span<std::uint8_t> block,
+    k_work_q& worker
+)
     : Uart(&uart),
       Pending(&queue),
+      Worker(&worker),
       Method(mode),
       Block(block)
 {
@@ -50,7 +47,7 @@ void TxWork::Send(etl::span<const std::uint8_t> bytes)
 	{
 		return;
 	}
-	// 单生产者预检后，消费者只会增加可用空间。
+	// 仅一个生产者入队。预检通过后，消费者出队只会增加可用空间。
 	if (bytes.size() > Pending->available())
 	{
 		LOG_WRN_RATELIMIT("%s: TX queue full, dropped %zu bytes", Uart->name, bytes.size());
@@ -73,7 +70,7 @@ void TxWork::Fail(int error)
 
 void TxWork::Submit(k_timeout_t delay)
 {
-	if (const int rc = k_work_schedule_for_queue(&txQueue, &Work, delay); rc < 0)
+	if (const int rc = k_work_schedule_for_queue(Worker, &Work, delay); rc < 0)
 	{
 		Fail(rc);
 	}
@@ -127,7 +124,7 @@ void TxWork::Run()
 		Submit(sys_timepoint_timeout(RetryAfter));
 		return;
 	}
-	// Active 为 true 时只有驱动回调能推进 Offset。中止后仅重发未发送的后缀。
+	// 前一块全部发完后才能复用 Block。中止后从 Offset 续发。
 	if (Offset == Length)
 	{
 		Offset = Length = 0;
@@ -204,6 +201,20 @@ void TxWork::OnIrq(const device* uart, void* data)
 		self.Retries = 0;
 		self.Active = false;
 		self.Submit();
+	}
+}
+
+Input MakeInput(TxWork& transmitter)
+{
+	return Input{[&transmitter](const auto& bytes) { transmitter.Send(bytes); }};
+}
+
+// 纯发送的启动入口留在本编译单元，避免引入接收实现。
+void StartModule(Callbacks& callbacks, const Config& config, TxWork& transmitter)
+{
+	if (QueueReady(*transmitter.Worker) && callbacks.Start(config).Tx)
+	{
+		transmitter.Enabled = true;
 	}
 }
 } // namespace breeze::serial::detail

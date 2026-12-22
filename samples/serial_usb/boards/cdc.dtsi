@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+&zephyr_udc0 {
+	status = "okay";
+
+	usb_echo: cdc_acm_uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};

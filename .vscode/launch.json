@@ -29,6 +29,40 @@
 	],
 	"configurations": [
 		{
+			"name": "MC02 J-Link (Flash & Debug)",
+			"type": "cortex-debug",
+			"request": "launch",
+			"cwd": "${workspaceFolder}",
+			"executable": "${workspaceFolder}/build/zephyr/zephyr.elf",
+			"armToolchainPath": "${workspaceFolder}/../breeze-sdk/toolchain/gnu/arm-zephyr-eabi/bin",
+			"toolchainPrefix": "arm-zephyr-eabi",
+			"servertype": "openocd",
+			"serverpath": "/usr/bin/openocd",
+			"openOCDPreConfigLaunchCommands": [
+				"adapter driver jlink",
+				"transport select swd"
+			],
+			"configFiles": ["target/stm32h7x.cfg"],
+			"openOCDLaunchCommands": [
+				"reset_config none separate",
+				"adapter speed 4000",
+				"stm32h7x.cpu0 configure -event examine-start {stm32h7x_dbgmcu_mmw 0x004 0x00600000 0}"
+			],
+			"rtos": "Zephyr",
+			"runToEntryPoint": "main",
+			"rttConfig": {
+				"enabled": true,
+				"address": "auto",
+				"decoders": [
+					{ "label": "Serial RTT", "port": 0, "type": "console" }
+				]
+			},
+			"liveWatch": {
+				"enabled": true,
+				"samplesPerSecond": 10
+			}
+		},
+		{
 			"name": "Debug native_sim",
 			"type": "cppdbg",
 			"request": "launch",

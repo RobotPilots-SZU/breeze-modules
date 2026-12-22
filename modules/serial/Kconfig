@@ -7,7 +7,7 @@ config BREEZE_MODULE_SERIAL
 	depends on MULTITHREADING
 	depends on SERIAL
 	help
-	  UART Async, interrupt/FIFO and polling reception on a dedicated shared work queue,
+	  UART Async, interrupt/FIFO and polling reception on configurable work queues,
 	  bounded receive rings and RAMEN outputs. Only asynchronous receivers
 	  allocate DMA buffers. Each receiver owns its byte ring.
 
@@ -16,14 +16,14 @@ if BREEZE_MODULE_SERIAL
 config SERIAL_STACK_SIZE
 	int "Serial work queue stack size (bytes)"
 	default 4096
-	range 512 65536
+	range 0 65535
 	help
-	  Each enabled direction has its own worker. Include the stack required by synchronous OutReceive consumers.
+	  Default stack size per Worker. Include the stack required by synchronous OutReceive consumers.
 
 config SERIAL_THREAD_PRIORITY
 	int "Serial work queue priority"
 	default 5
 	help
-	  Zephyr preemptive priority, from 0 to NUM_PREEMPT_PRIORITIES - 1.
+	  Default Worker preemptive priority, from 0 to NUM_PREEMPT_PRIORITIES - 1.
 
 endif

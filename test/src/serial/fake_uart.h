@@ -26,6 +26,8 @@ extern "C"
 
 	struct SerialTestFaults
 	{
+		void (*OnAsyncTx)(void);
+		void (*OnPollOut)(unsigned char byte);
 		void (*OnEnable)(const struct device* dev);
 		void (*OnDisable)(const struct device* dev);
 		int CallbackError;

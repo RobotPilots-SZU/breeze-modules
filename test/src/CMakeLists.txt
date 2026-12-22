@@ -8,3 +8,4 @@ add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SENSORS sensors)
 
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SHOOTER shooter_interfaces)
 add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_TUNING tuning)
+add_subdirectory_ifdef(CONFIG_BREEZE_MODULE_SERIAL serial)
