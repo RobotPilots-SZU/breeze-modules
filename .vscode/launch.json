@@ -76,7 +76,8 @@
 			"postAttachCommands": [
 				"monitor rtt server start 9090 0",
 				"monitor rtt server start 9091 1",
-				"monitor rtt server start 9092 2"
+				"monitor rtt server start 9092 2",
+				"monitor rtt server start 9093 3"
 			],
 			"liveWatch": {
 				"enabled": true,
