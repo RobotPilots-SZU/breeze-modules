@@ -80,4 +80,75 @@ config BREEZE_MODULE_TUNING_RTT_BUFFER_SIZE
 
 endif # BREEZE_MODULE_TUNING_RTT
 
+config BREEZE_MODULE_TUNING_PROTO
+	bool "RTT + Protobuf (rp-proto/nanopb) host protocol"
+	depends on ALGO
+	depends on NANOPB
+	depends on USE_SEGGER_RTT && SEGGER_RTT_MAX_NUM_UP_BUFFERS > 1 && SEGGER_RTT_MAX_NUM_DOWN_BUFFERS > 1
+	default n
+	help
+	  Enable bidirectional RPC discovery, get/set, and strongly-typed telemetry
+	  over a dedicated SEGGER RTT channel using rp-proto (nanopb).
+
+if BREEZE_MODULE_TUNING_PROTO
+
+config BREEZE_MODULE_TUNING_PROTO_RTT_CHANNEL
+	int "Dedicated RTT up/down buffer index for Protobuf tuning"
+	default 3
+	help
+	  Reserve a nonzero channel below SEGGER_RTT_MAX_NUM_UP_BUFFERS and
+	  SEGGER_RTT_MAX_NUM_DOWN_BUFFERS. By convention: 0=log, 1=VOFA, 2=Shell, 3=Proto.
+
+config BREEZE_MODULE_TUNING_PROTO_RTT_UP_BUFFER_SIZE
+	int "Dedicated RTT up-buffer size for Protobuf tuning (bytes)"
+	range 128 16384
+	default 1024
+	help
+	  Size in bytes of the SEGGER RTT up-buffer for Protobuf responses and telemetry.
+
+config BREEZE_MODULE_TUNING_PROTO_RTT_DOWN_BUFFER_SIZE
+	int "Dedicated RTT down-buffer size for Protobuf tuning (bytes)"
+	range 128 16384
+	default 512
+	help
+	  Size in bytes of the SEGGER RTT down-buffer for Protobuf requests.
+
+config BREEZE_MODULE_TUNING_PROTO_MAX_FRAME_PAYLOAD
+	int "Maximum Protobuf frame payload size (bytes)"
+	range 64 1024
+	default 256
+	help
+	  Maximum serialized protobuf payload size accepted/emitted per frame.
+
+config BREEZE_MODULE_TUNING_PROTO_MAX_STREAMS
+	int "Maximum number of independent Protobuf stream slots"
+	range 1 64
+	default 16
+	help
+	  Maximum number of independent host-configured stream slots, each with its own sampling period.
+
+config BREEZE_MODULE_TUNING_PROTO_MIN_PERIOD_MS
+	int "Minimum per-stream sampling interval (ms)"
+	range 1 60000
+	default 2
+	help
+	  Lower bound for each stream's sampling/reporting period requested by the host.
+
+config BREEZE_MODULE_TUNING_PROTO_POLL_INTERVAL_MS
+	int "RTT down-buffer poll interval when idle (ms)"
+	range 1 100
+	default 2
+	help
+	  Sleep interval between down-buffer polls when no request bytes are available.
+
+config BREEZE_MODULE_TUNING_PROTO_STACK_SIZE
+	int "Protobuf tuning service thread stack size"
+	range 1024 8192
+	default 2560
+	help
+	  Stack size in bytes for the Protobuf tuning RPC and telemetry thread.
+
+endif # BREEZE_MODULE_TUNING_PROTO
+
 endif # BREEZE_MODULE_TUNING
+

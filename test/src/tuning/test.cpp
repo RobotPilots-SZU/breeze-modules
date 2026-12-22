@@ -2,6 +2,9 @@
 
 #include <zephyr/ztest.h>
 
+#ifdef CONFIG_BREEZE_MODULE_TUNING_PROTO
+#include "frame.hpp"
+#endif
 #include "service.hpp"
 #include "vofa.hpp"
 
@@ -227,6 +230,96 @@ ZTEST(tuning, inspect_channel_slots)
 	zassert_equal(breeze::tuning::detail::UnbindInspectChannel(CONFIG_BREEZE_MODULE_TUNING_VOFA_MAX_CHANNELS), -EINVAL);
 	breeze::tuning::detail::ClearInspectChannels();
 }
+
+ZTEST(tuning, index_based_access)
+{
+	zassert_true(EnsureRegistered(), "registration failed");
+	zassert_true(breeze::tuning::detail::GetInstanceCount() >= 2U);
+
+	breeze::models::InstanceDescriptor inst{};
+	zassert_true(breeze::tuning::detail::GetInstanceById(0, inst));
+	zassert_equal(std::strcmp(inst.Name, "test_subj"), 0);
+	zassert_false(breeze::tuning::detail::GetInstanceById(999, inst));
+
+	breeze::models::PropertyType type{};
+	breeze::tuning::detail::PropertyValue val{};
+	zassert_equal(breeze::tuning::detail::GetPropertyById(0, 0, type, val), 0);
+	zassert_equal(type, breeze::models::PropertyType::F32);
+
+	zassert_equal(breeze::tuning::detail::SetPropertyById(0, 0, 5.25F), 0);
+	zassert_equal(subject.Gain, 5.25F);
+
+	// Read-only property index 5 ("ro_val") must return -EACCES
+	zassert_equal(breeze::tuning::detail::SetPropertyById(0, 5, 1.0F), -EACCES);
+	// Type mismatch
+	zassert_equal(breeze::tuning::detail::SetPropertyById(0, 0, std::int32_t{1}), -EINVAL);
+	// Out of range
+	zassert_equal(breeze::tuning::detail::GetPropertyById(0, 999, type, val), -ENOENT);
+}
+
+#ifdef CONFIG_BREEZE_MODULE_TUNING_PROTO
+ZTEST(tuning, frame_codec_and_resync)
+{
+	const std::array<std::uint8_t, 5> payloadA = {0x08, 0x01, 0x12, 0x02, 0xAA};
+	const std::array<std::uint8_t, 2> payloadB = {0x52, 0x50}; // contains SOF bytes inside payload
+	std::array<std::uint8_t, 32> frameA{};
+	std::array<std::uint8_t, 32> frameB{};
+
+	const std::size_t lenA = breeze::tuning::detail::EncodeFrame(payloadA, frameA);
+	const std::size_t lenB = breeze::tuning::detail::EncodeFrame(payloadB, frameB);
+	zassert_equal(lenA, payloadA.size() + breeze::tuning::detail::FRAME_OVERHEAD_SIZE);
+	zassert_equal(lenB, payloadB.size() + breeze::tuning::detail::FRAME_OVERHEAD_SIZE);
+
+	std::array<std::uint8_t, 16> rxBuf{};
+	breeze::tuning::detail::FrameDecoder decoder(rxBuf);
+
+	// Leading garbage including stray SOF0
+	zassert_false(decoder.PushByte(0x00));
+	zassert_false(decoder.PushByte(0x52));
+	zassert_false(decoder.PushByte(0x52));
+
+	// Feed frameA
+	bool gotA = false;
+	for (std::size_t i = 0; i < lenA; ++i)
+	{
+		if (decoder.PushByte(frameA[i]))
+		{
+			gotA = true;
+			zassert_equal(decoder.Payload().size(), payloadA.size());
+			zassert_mem_equal(decoder.Payload().data(), payloadA.data(), payloadA.size());
+		}
+	}
+	zassert_true(gotA);
+
+	// Corrupt CRC of frameB and verify error count + recovery on next valid frameB
+	std::array<std::uint8_t, 32> badFrameB = frameB;
+	badFrameB[lenB - 1] ^= 0xFFU;
+	for (std::size_t i = 0; i < lenB; ++i)
+	{
+		zassert_false(decoder.PushByte(badFrameB[i]));
+	}
+	zassert_equal(decoder.CrcErrorCount(), 1U);
+
+	bool gotB = false;
+	for (std::size_t i = 0; i < lenB; ++i)
+	{
+		if (decoder.PushByte(frameB[i]))
+		{
+			gotB = true;
+			zassert_equal(decoder.Payload().size(), payloadB.size());
+			zassert_mem_equal(decoder.Payload().data(), payloadB.data(), payloadB.size());
+		}
+	}
+	zassert_true(gotB);
+
+	// Oversized length must be rejected
+	zassert_false(decoder.PushByte(breeze::tuning::detail::FRAME_SOF0));
+	zassert_false(decoder.PushByte(breeze::tuning::detail::FRAME_SOF1));
+	zassert_false(decoder.PushByte(0xFF));
+	zassert_false(decoder.PushByte(0x00));
+	zassert_equal(decoder.LengthErrorCount(), 1U);
+}
+#endif
 
 ZTEST_SUITE(tuning, NULL, NULL, NULL, NULL, NULL);
 

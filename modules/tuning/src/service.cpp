@@ -508,6 +508,153 @@ bool ReadAsFloat(const ResolvedTarget& target, float& out)
 	return false;
 }
 
+bool ReadProperty(const ResolvedTarget& target, PropertyValue& out)
+{
+	if (!target.Prop)
+	{
+		return false;
+	}
+	models::InstanceDescriptor inst{};
+	inst.Instance = target.Instance;
+	inst.Lock = target.Lock;
+	inst.LockKind = target.LockKind;
+	return ReadProperty(inst, *target.Prop, out);
+}
+
+std::size_t GetInstanceCount()
+{
+	MutexGuard lock(&registryMutex);
+	return registryCount;
+}
+
+bool GetInstanceById(std::size_t instId, models::InstanceDescriptor& out)
+{
+	MutexGuard lock(&registryMutex);
+	if (instId >= registryCount)
+	{
+		return false;
+	}
+	out = registry[instId];
+	return true;
+}
+
+int ResolveTargetById(std::size_t instId, std::size_t propId, ResolvedTarget& out)
+{
+	MutexGuard lock(&registryMutex);
+	if (instId >= registryCount)
+	{
+		return -ENOENT;
+	}
+	const auto& inst = registry[instId];
+	if (propId >= inst.Props.size())
+	{
+		return -ENOENT;
+	}
+	out.Instance = inst.Instance;
+	out.Prop = &inst.Props[propId];
+	out.Lock = inst.Lock;
+	out.LockKind = inst.LockKind;
+	return 0;
+}
+
+int GetPropertyById(
+    std::size_t instId,
+    std::size_t propId,
+    models::PropertyType& outType,
+    PropertyValue& outValue
+)
+{
+	ResolvedTarget target{};
+	const int rc = ResolveTargetById(instId, propId, target);
+	if (rc != 0)
+	{
+		return rc;
+	}
+	outType = target.Prop->Type;
+	return ReadProperty(target, outValue) ? 0 : -ENOTSUP;
+}
+
+int SetPropertyById(std::size_t instId, std::size_t propId, const PropertyValue& value)
+{
+	ResolvedTarget target{};
+	const int rc = ResolveTargetById(instId, propId, target);
+	if (rc != 0)
+	{
+		return rc;
+	}
+
+	const auto& prop = *target.Prop;
+	if (prop.ReadOnly)
+	{
+		return -EACCES;
+	}
+
+	switch (prop.Type)
+	{
+	case models::PropertyType::F32:
+	{
+		const auto* p = std::get_if<float>(&value);
+		if (!p)
+		{
+			return -EINVAL;
+		}
+		float v = *p;
+		return AccessProperty(target.Instance, target.Lock, target.LockKind, prop, &v, models::PropertyOperation::Set)
+		           ? 0
+		           : -ENOTSUP;
+	}
+	case models::PropertyType::I32:
+	{
+		const auto* p = std::get_if<std::int32_t>(&value);
+		if (!p)
+		{
+			return -EINVAL;
+		}
+		std::int32_t v = *p;
+		return AccessProperty(target.Instance, target.Lock, target.LockKind, prop, &v, models::PropertyOperation::Set)
+		           ? 0
+		           : -ENOTSUP;
+	}
+	case models::PropertyType::U32:
+	{
+		const auto* p = std::get_if<std::uint32_t>(&value);
+		if (!p)
+		{
+			return -EINVAL;
+		}
+		std::uint32_t v = *p;
+		return AccessProperty(target.Instance, target.Lock, target.LockKind, prop, &v, models::PropertyOperation::Set)
+		           ? 0
+		           : -ENOTSUP;
+	}
+	case models::PropertyType::BOOL:
+	{
+		const auto* p = std::get_if<bool>(&value);
+		if (!p)
+		{
+			return -EINVAL;
+		}
+		bool v = *p;
+		return AccessProperty(target.Instance, target.Lock, target.LockKind, prop, &v, models::PropertyOperation::Set)
+		           ? 0
+		           : -ENOTSUP;
+	}
+	case models::PropertyType::ENUM8:
+	{
+		const auto* p = std::get_if<std::uint8_t>(&value);
+		if (!p)
+		{
+			return -EINVAL;
+		}
+		std::uint8_t v = *p;
+		return AccessProperty(target.Instance, target.Lock, target.LockKind, prop, &v, models::PropertyOperation::Set)
+		           ? 0
+		           : -ENOTSUP;
+	}
+	}
+	return -EINVAL;
+}
+
 bool FindInstance(std::string_view name, models::InstanceDescriptor& out)
 {
 	MutexGuard lock(&registryMutex);
