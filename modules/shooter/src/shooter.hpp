@@ -33,7 +33,9 @@ namespace breeze::shooter
 template <std::size_t FricCount>
 struct ShooterInput
 {
-	breeze::models::FiringIntent Command{breeze::models::FiringIntent::Sleep}; ///< Sleep 卸力, 其它命令唤醒并准备拨弹
+	FiringIntent Command{FiringIntent::Sleep}; ///< Sleep 卸力, 其它命令唤醒并准备拨弹
+	std::uint32_t BurstCount{};                  ///< 单发/连发目标发数 (仅在新命令到达时加载)
+	std::uint32_t CommandSeq{};                  ///< 命令序号, 用于检测重复的 ShootCount 命令
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 	breeze::models::Heat CurrentHeat{};
 	breeze::models::Heat HeatLimit{};
@@ -52,7 +54,9 @@ struct ShooterInput
 struct ShooterControlInfo
 {
 	ShootState State{ShootState::Sleep}; ///< 整机准备阶段
-	breeze::models::FiringIntent LastCommand{breeze::models::FiringIntent::Sleep}; ///< 上一周期命令, 用于单发边沿检测
+	FiringIntent LastCommand{FiringIntent::Sleep}; ///< 上一周期命令
+	std::uint32_t LastCommandSeq{};      ///< 已消费的最新命令序号
+	std::uint32_t RemainingBurst{};      ///< 当前剩余待发射弹数 (ShootCount > 0)
 	bool FricReversing{}; ///< 整组摩擦轮是否正在反转清堵
 	float FricReverseElapsedSeconds{}; ///< 本次摩擦轮反转已持续时间(s)
 };

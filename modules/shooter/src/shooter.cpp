@@ -36,13 +36,17 @@ Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf, std::index_seq
 template <std::size_t FricCount>
 void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSeconds)
 {
-	if (input.Command == breeze::models::FiringIntent::Sleep)
+	if (input.Command == FiringIntent::Sleep)
 	{
 		Reset();
+		_controlInfo.LastCommandSeq = input.CommandSeq;
 		return;
 	}
-	const bool singleRequested = input.Command == breeze::models::FiringIntent::Once &&
-	                             _controlInfo.LastCommand != breeze::models::FiringIntent::Once;
+	if (input.CommandSeq != _controlInfo.LastCommandSeq)
+	{
+		_controlInfo.LastCommandSeq = input.CommandSeq;
+		_controlInfo.RemainingBurst = input.BurstCount;
+	}
 	_controlInfo.LastCommand = input.Command;
 	if (_controlInfo.State == ShootState::Sleep)
 	{
@@ -64,11 +68,12 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	FeedCmd command{};
 	if (_controlInfo.State == ShootState::Running && fricReady && allowShoot)
 	{
-		if (singleRequested && _feed.GetStatus().State == FeedState::Running)
+		if (_controlInfo.RemainingBurst > 0U && _feed.GetStatus().State == FeedState::Running)
 		{
 			command.Command = FeedCommand::Single;
+			--_controlInfo.RemainingBurst;
 		}
-		else if (input.Command == breeze::models::FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
+		else if (input.Command == FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
 		{
 			command.Command = FeedCommand::Repeat;
 			command.TargetSpeed = feedTargetSpeed;

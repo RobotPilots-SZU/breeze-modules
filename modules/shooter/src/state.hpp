@@ -56,4 +56,16 @@ enum class ShootState : std::uint8_t
 	Running ///< 准备完成, 按应用层命令控制拨弹
 };
 
+/**
+ * @brief 发射模块内部控制意图 (由对外 ShootCmd 转换而来)
+ *
+ */
+enum class FiringIntent : std::uint8_t
+{
+	Sleep,       ///< 卸力，退出发射状态
+	Idle,        ///< 停止射击
+	Once,        ///< 单发
+	Continuosly, ///< 连发
+};
+
 } // namespace breeze::shooter
