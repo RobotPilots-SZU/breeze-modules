@@ -11,7 +11,9 @@
 #pragma once
 
 #include "unit.hpp"
+#include <cstdint>
 #include <etl/variant.h>
+#include <optional>
 
 namespace breeze::models
 {
@@ -122,6 +124,41 @@ struct MotorControl : public etl::variant<NewtonMeter<float>, MultiTurnDegree<fl
 	 */
 	constexpr auto* Speed() noexcept { return etl::get_if<Rpm<float>>(this); }
 	constexpr auto* Speed() const noexcept { return etl::get_if<Rpm<float>>(this); }
+};
+
+#pragma endregion
+
+#pragma region Chassis
+
+/**
+ * @brief 底盘状态报告
+ *
+ */
+struct ChassisReport
+{
+	Vec2<Meter<float>> Speed; ///< 相对于正前方速度 (m/s), X 向右为正, Y 向前为正
+	Degree<float> Yaw;        ///< 相对于上电系的 yaw (deg)
+	bool Spin;                ///< 是否小陀螺
+	bool operator==(const ChassisReport&) const = default;
+};
+
+#pragma endregion
+
+#pragma region Gimbal
+
+/**
+ * @brief 云台状态报告
+ *
+ */
+struct GimbalReport
+{
+	Degree<float> YawEncoder{};   ///< 底盘电机编码值的 yaw
+	Degree<float> YawImu{};       ///< IMU 的 yaw, 相对imu上电坐标系
+	Degree<float> Pitch{};        ///< 枪管 pitch, 相对重力
+
+	std::optional<bool> Tunnel; ///< 过洞模式
+	std::optional<bool> Patrol; ///< 巡逻模式
+	bool operator==(const GimbalReport&) const = default;
 };
 
 #pragma endregion

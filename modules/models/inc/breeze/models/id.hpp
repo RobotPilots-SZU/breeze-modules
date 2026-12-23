@@ -184,4 +184,27 @@ constexpr auto ROBOT_SHORT_ID_VALUES = []() {
 	};
 }();
 
+/**
+ * @brief 场地目标类型
+ *
+ */
+enum class FieldUnitType : std::uint8_t
+{
+	Unknown,   ///< 无效值/未指定
+	SmallRune, ///< 小符
+	LargeRune, ///< 大符
+	Outpost,   ///< 前哨站
+	Base,      ///< 基地
+};
+
+/**
+ * @brief FieldUnitType的元数据
+ * @warning 务必与 @ref FieldUnitType 保持同步!
+ *
+ */
+constexpr auto FIELD_UNIT_TYPE_VALUES = []() {
+	using enum FieldUnitType;
+	return std::array{Unknown, SmallRune, LargeRune, Outpost, Base};
+}();
+
 } // namespace breeze::models
