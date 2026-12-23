@@ -136,9 +136,9 @@ struct MotorControl : public etl::variant<NewtonMeter<float>, MultiTurnDegree<fl
  */
 struct ChassisReport
 {
-	Vec2<Meter<float>> Speed; ///< 相对于正前方速度 (m/s), X 向右为正, Y 向前为正
-	Degree<float> Yaw;        ///< 相对于上电系的 yaw (deg)
-	bool Spin;                ///< 是否小陀螺
+	Vec2<Meter<float>> Speed; ///< 相对于正前方(云台方向) 速度 (m/s), X 向右为正, Y 向前为正
+	Rpm<float> Rotation; ///< 逆时针转速.
+	bool Spin; ///< 是否是陀螺模式
 	bool operator==(const ChassisReport&) const = default;
 };
 
