@@ -45,11 +45,6 @@ struct DeployCommand
 	bool Enter;
 };
 
-struct ChassisReport
-{
-	models::Meter<float> Speed;
-};
-
 struct LegReport
 {
 	std::uint32_t Height;

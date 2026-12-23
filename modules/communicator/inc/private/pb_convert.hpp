@@ -14,7 +14,8 @@ struct InputState
 {
 	std::optional<models::RobotId> Id;
 	std::optional<messages::ModuleInfos> Modules;
-	std::optional<messages::ChassisReport> ChassisReport;
+	std::optional<models::ChassisReport> ChassisReport;
+	std::optional<models::GimbalReport> GimbalReport;
 	std::optional<messages::LegReport> LegReport;
 	std::optional<models::MotionMode> MotionMode;
 	std::optional<models::RobotInfos> AllyRobotInfos;

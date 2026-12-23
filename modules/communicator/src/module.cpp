@@ -24,7 +24,8 @@ struct Module::Impl
 	    void,
 	    models::RobotId,
 	    messages::ModuleInfos,
-	    messages::ChassisReport,
+	    models::ChassisReport,
+	    models::GimbalReport,
 	    messages::LegReport,
 	    models::MotionMode,
 	    models::RobotInfos,
@@ -35,6 +36,7 @@ struct Module::Impl
 	        const auto& id,
 	        const auto& modules,
 	        const auto& chassis,
+	        const auto& gimbal,
 	        const auto& leg,
 	        const auto& motion,
 	        const auto& ally,
@@ -43,6 +45,7 @@ struct Module::Impl
 		    State.Id = id;
 		    State.Modules = modules;
 		    State.ChassisReport = chassis;
+		    State.GimbalReport = gimbal;
 		    State.LegReport = leg;
 		    State.MotionMode = motion;
 		    State.AllyRobotInfos = ally;
@@ -50,7 +53,8 @@ struct Module::Impl
 	    },
 	    models::RobotId{},
 	    messages::ModuleInfos{},
-	    messages::ChassisReport{},
+	    models::ChassisReport{},
+	    models::GimbalReport{},
 	    messages::LegReport{},
 	    models::MotionMode{},
 	    models::RobotInfos{},
@@ -69,10 +73,11 @@ struct Module::Impl
 		owner.In.Id >> std::get<0>(Inputs.in);
 		owner.In.Modules >> std::get<1>(Inputs.in);
 		owner.In.ChassisReport >> std::get<2>(Inputs.in);
-		owner.In.LegReport >> std::get<3>(Inputs.in);
-		owner.In.MotionMode >> std::get<4>(Inputs.in);
-		owner.In.AllyRobotInfos >> std::get<5>(Inputs.in);
-		owner.In.EnemyRobotInfos >> std::get<6>(Inputs.in);
+		owner.In.GimbalReport >> std::get<3>(Inputs.in);
+		owner.In.LegReport >> std::get<4>(Inputs.in);
+		owner.In.MotionMode >> std::get<5>(Inputs.in);
+		owner.In.AllyRobotInfos >> std::get<6>(Inputs.in);
+		owner.In.EnemyRobotInfos >> std::get<7>(Inputs.in);
 		Inputs.out >> PbEncoder.Trigger;
 		RawEncoder.Out >> RawOutput;
 		PbEncoder.Out >> RawEncoder.In;
