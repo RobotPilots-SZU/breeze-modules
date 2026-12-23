@@ -79,6 +79,11 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 			command.TargetSpeed = feedTargetSpeed;
 		}
 	}
+	// TODO: 统一热量超限/拨盘忙时 N 连发 (RemainingBurst > 1 与 == 1) 的丢弃或暂停补发策略
+	else if (input.Command == FiringIntent::Once && _controlInfo.RemainingBurst == 1U)
+	{
+		_controlInfo.RemainingBurst = 0U;
+	}
 	_feed.Update(_controlInfo.State, command, input.Feed, dtSeconds);
 	if (_controlInfo.State == ShootState::Init && fricReady && _feed.GetStatus().State == FeedState::Running &&
 	    _feed.IsPositionReached(input.Feed.Angle))

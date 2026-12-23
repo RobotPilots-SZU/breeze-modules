@@ -8,7 +8,7 @@
 namespace
 {
 using namespace breeze::shooter;
-using Intent = breeze::models::FiringIntent;
+using Intent = breeze::shooter::FiringIntent;
 static_assert(!std::is_default_constructible_v<ShooterConfig<2>>);
 
 constexpr float positions[]{0.0f, 90.0f, 180.0f, 270.0f};
