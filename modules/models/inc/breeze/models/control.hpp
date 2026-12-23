@@ -12,8 +12,11 @@
 
 #pragma once
 
+#include "id.hpp"
 #include "unit.hpp"
 #include <cstdint>
+#include <etl/variant.h>
+#include <optional>
 
 namespace breeze::models
 {
@@ -64,15 +67,66 @@ enum class GimbalControlMode : std::uint8_t
 };
 
 /**
- * @brief 控云台命令
+ * @brief 云台精确姿态控制命令
+ * @note 通常来自于视觉上位机
  *
  */
-struct GimbalCmd : ControlCmd
+struct GimbalPrecisePostureCmd : ControlCmd
 {
-	GimbalControlMode Mode; ///< 云台控制模式
-	Degree<float> Pitch;    ///< Pitch. 正值表示向上.
-	bool operator==(const GimbalCmd&) const = default;
+	Degree<float> YawPos;           ///< 目标Yaw角 (deg), 0表示正前方, 向左转头为正
+	Degree<float> PitchPos;         ///< 目标Pitch角 (deg), 0表示世界系水平, 向上为正
+
+	Degree<float> YawSpeed;      ///< 目标Yaw角速度 (deg/s)
+	Degree<float> PitchSpeed;    ///< 目标Pitch角速度 (deg/s)
+
+	Degree<float> YawAccel;      ///< 目标Yaw角加速度 (deg/s^2)
+	Degree<float> PitchAccel;    ///< 目标Pitch角加速度 (deg/s^2)
+
+	Degree<float> YawCurrent;    ///< 理论上当前的Yaw角 (deg)
+	Degree<float> PitchCurrent;  ///< 理论上当前的Pitch角 (deg)
+
+	MilliSeconds<float> DelayTime; ///< 延时执行时间 (ms)
+
+	bool operator==(const GimbalPrecisePostureCmd&) const = default;
 };
+
+/**
+ * @brief 云台简单姿态控制命令
+ * @note 通常来自遥控和自定义客户端
+ * 
+ */
+struct GimbalSimplePostureCmd : ControlCmd
+{
+	/**
+	 * @brief 控制类型
+	 * 
+	 */
+	enum class ControlKind : std::uint8_t
+	{
+		Position, ///< 位置(角度)控制
+		Speed ///< 速度控制
+	};
+
+	ControlKind Kind;
+
+	Degree<float> Yaw;
+	Degree<float> Pitch;
+
+	bool operator==(const GimbalSimplePostureCmd&) const = default;
+};
+
+/**
+ * @brief 云台特定模式控制命令
+ * @note 部分车型才有这些控制模式
+ *
+ */
+struct GimbalModeCmd : ControlCmd
+{
+	bool Tunnel; ///< 是否过洞(缩云台)
+	bool Patrol; ///< 是否进入巡逻模式
+	bool operator==(const GimbalModeCmd&) const = default;
+};
+
 
 /**
  * @brief 底盘控制模式
@@ -101,37 +155,52 @@ struct ChassisCmd : ControlCmd
 };
 
 /**
- * @brief 开火模式(实际上是弹速控制)
+ * @brief n连发命令参数 (0停止连发, 1单发, >1为n连发)
  *
  */
-enum class FiringMode : std::uint8_t
+struct ShootCount
 {
-	Normal, ///< 普通模式
-	Lob     ///< 吊射模式
+	std::uint32_t Value;
+	bool operator==(const ShootCount&) const = default;
 };
 
 /**
- * @brief 开火意图
+ * @brief 持续连发命令参数 (true无限连发, false停止连发)
  *
  */
-enum class FiringIntent : std::uint8_t
+struct ShootConstant
 {
-	Sleep,		 ///< 卸力，退出发射状态
-	Idle,        ///< 停止射击
-	Once,        ///< 单发
-	Continuosly, ///< 连发
+	bool Enable;
+	bool operator==(const ShootConstant&) const = default;
 };
 
 /**
- * @brief 射击命令.
- * @note 目前计划是点完就自动处理拨盘和摩擦轮.
+ * @brief 发射控制命令 (通常视觉用)
  *
  */
-struct ShooterCmd : ControlCmd
+struct ShootCmd : ControlCmd
 {
-	FiringMode Mode;
-	FiringIntent Intent;
-	bool operator==(const ShooterCmd&) const = default;
+	etl::variant<ShootCount, ShootConstant> Type;
+	bool operator==(const ShootCmd&) const = default;
+
+	constexpr auto* Count() noexcept { return etl::get_if<ShootCount>(&Type); }
+	constexpr auto* Count() const noexcept { return etl::get_if<ShootCount>(&Type); }
+
+	constexpr auto* Constant() noexcept { return etl::get_if<ShootConstant>(&Type); }
+	constexpr auto* Constant() const noexcept { return etl::get_if<ShootConstant>(&Type); }
+};
+
+/**
+ * @brief 底盘控制命令 (上电坐标系)
+ * @note Vec2: X 上电系右边为正 (m/s)
+ *             Y 上电系前方为正 (m/s)
+ *
+ */
+struct ChassisControlCmd : ControlCmd
+{
+	Vec2<Meter<float>> Speed{}; ///< 上电系X、Y方向目标速度 (m/s)
+	std::optional<bool> Spin; ///< 是否开启小陀螺
+	bool operator==(const ChassisControlCmd&) const = default;
 };
 
 } // namespace breeze::models

@@ -4,13 +4,14 @@
 #include <breeze/models/control.hpp>
 #include <breeze/models/game.hpp>
 #include <breeze/models/id.hpp>
+#include <breeze/models/device.hpp>
 #include <cstdint>
 #include <optional>
 #include <robotpilots/proto/common/id.pb.h>
 #include <robotpilots/proto/common/module.pb.h>
 #include <robotpilots/proto/control/command.pb.h>
 #include <robotpilots/proto/game/robot.pb.h>
-#include <robotpilots/proto/module/chassis.pb.h>
+#include <robotpilots/proto/module/gimbal.pb.h>
 #include <robotpilots/proto/module/leg.pb.h>
 #include <robotpilots/proto/module/motion.pb.h>
 
@@ -106,24 +107,108 @@ inline robotpilots_proto_common_ModuleInfo ToProto(messages::ModuleType, const m
 	return result;
 }
 
+inline models::FieldUnitType FromProto(robotpilots_proto_common_FieldUnitType value)
+{
+	switch (value)
+	{
+	case robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_SMALL_RUNE:
+		return models::FieldUnitType::SmallRune;
+	case robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_LARGE_RUNE:
+		return models::FieldUnitType::LargeRune;
+	case robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_OUTPOST:
+		return models::FieldUnitType::Outpost;
+	case robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_BASE:
+		return models::FieldUnitType::Base;
+	default:
+		return models::FieldUnitType::Unknown;
+	}
+}
+
+inline robotpilots_proto_common_FieldUnitType ToProto(models::FieldUnitType value)
+{
+	switch (value)
+	{
+	case models::FieldUnitType::SmallRune:
+		return robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_SMALL_RUNE;
+	case models::FieldUnitType::LargeRune:
+		return robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_LARGE_RUNE;
+	case models::FieldUnitType::Outpost:
+		return robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_OUTPOST;
+	case models::FieldUnitType::Base:
+		return robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_BASE;
+	default:
+		return robotpilots_proto_common_FieldUnitType_FIELD_UNIT_TYPE_UNSPECIFIED;
+	}
+}
+
 inline messages::DeployCommand FromProto(const robotpilots_proto_control_DeployCommand& value)
 {
 	return {.Enter = value.enter};
 }
 
-inline robotpilots_proto_control_DeployCommand ToProto(const messages::DeployCommand& value)
+inline std::optional<models::ShootCmd> FromProto(const robotpilots_proto_control_ShootCommand& value)
 {
-	return {.enter = value.Enter};
+	switch (value.which_shoot_type)
+	{
+	case robotpilots_proto_control_ShootCommand_count_tag:
+		return models::ShootCmd{.Type = models::ShootCount{value.shoot_type.count}};
+	case robotpilots_proto_control_ShootCommand_constant_tag:
+		return models::ShootCmd{.Type = models::ShootConstant{value.shoot_type.constant}};
+	default:
+		return std::nullopt;
+	}
 }
 
-inline messages::ChassisReport FromProto(const robotpilots_proto_module_ChassisReport& value)
+inline models::GimbalPrecisePostureCmd FromProto(const robotpilots_proto_control_GimbalPosetureCommand& value)
 {
-	return {.Speed = {value.speed}};
+	return {
+	    .YawPos = {value.yaw},
+	    .PitchPos = {value.pitch},
+	    .YawSpeed = {value.yaw_speed},
+	    .PitchSpeed = {value.pitch_speed},
+	    .YawAccel = {value.yaw_accel},
+	    .PitchAccel = {value.pitch_accel},
+	    .YawCurrent = {value.yaw_current},
+	    .PitchCurrent = {value.pitch_current},
+	    .DelayTime = {value.delay_time},
+	};
 }
 
-inline robotpilots_proto_module_ChassisReport ToProto(const messages::ChassisReport& value)
+inline models::GimbalModeCmd FromProto(const robotpilots_proto_control_GimbalModeCommand& value)
 {
-	return {.speed = value.Speed.Value};
+	return {.Tunnel = value.tunnel, .Patrol = value.patrol};
+}
+
+inline models::ChassisControlCmd FromProto(const robotpilots_proto_control_ChassisControlCommand& value)
+{
+	return {
+	    .Speed = {.X = {value.speed_x}, .Y = {value.speed_y}},
+	    .Spin = value.has_spin ? std::optional<bool>{value.spin} : std::nullopt,
+	};
+}
+
+inline models::GimbalReport FromProto(const robotpilots_proto_module_GimbalReport& value)
+{
+	return {
+	    .YawEncoder = {value.yaw_encoder},
+	    .YawImu = {value.yaw_imu},
+	    .Pitch = {value.pitch},
+	    .Tunnel = value.has_tunnel ? std::optional<bool>{value.tunnel} : std::nullopt,
+	    .Patrol = value.has_patrol ? std::optional<bool>{value.patrol} : std::nullopt,
+	};
+}
+
+inline robotpilots_proto_module_GimbalReport ToProto(const models::GimbalReport& value)
+{
+	return {
+	    .yaw_encoder = value.YawEncoder.Value,
+	    .yaw_imu = value.YawImu.Value,
+	    .pitch = value.Pitch.Value,
+	    .has_tunnel = value.Tunnel.has_value(),
+	    .tunnel = value.Tunnel.value_or(false),
+	    .has_patrol = value.Patrol.has_value(),
+	    .patrol = value.Patrol.value_or(false),
+	};
 }
 
 inline messages::LegReport FromProto(const robotpilots_proto_module_LegReport& value)

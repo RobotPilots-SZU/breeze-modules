@@ -48,8 +48,8 @@ public:
 	 */
 	struct Input
 	{
-		ramen::Pushable<> Tick;                                ///< 触发一次更新, 在 Update 入口测量实际间隔
-		ramen::Pushable<breeze::models::FiringIntent> Command; ///< 默认为 Sleep; 由应用层决定唤醒、待命或发射
+		ramen::Pushable<> Tick;                             ///< 触发一次更新, 在 Update 入口测量实际间隔
+		ramen::Pushable<breeze::models::ShootCmd> Command;  ///< ShootCount{0}/ShootConstant{false} 表示 Sleep
 		etl::array<ramen::Pushable<breeze::models::Rpm<float>>, FricCount> FricTargetSpeeds; ///< 逐轮目标转速大小, 非负
 		ramen::Pushable<float> FeedTargetSpeed; ///< 连发目标角速度大小(°/s), 非负; 零值暂停连发
 		ramen::Pushable<breeze::models::Heat> CurrentHeat;          ///< 当前热量, 默认零

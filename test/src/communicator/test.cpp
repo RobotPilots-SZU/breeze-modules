@@ -16,8 +16,10 @@ namespace
 {
 
 using breeze::communicator::Module;
-using breeze::communicator::messages::ChassisReport;
 using breeze::communicator::messages::DeployCommand;
+using breeze::models::ChassisReport;
+using breeze::models::Degree;
+using breeze::models::GimbalReport;
 using breeze::models::Meter;
 using breeze::models::MotionMode;
 
@@ -71,8 +73,8 @@ ZTEST(communicator, decode_deploy_command_with_push_output)
 {
 	robotpilots_proto_toplevel_UniversalMessage message = robotpilots_proto_toplevel_UniversalMessage_init_zero;
 	message.has_command_request = true;
-	message.command_request.which_cmd_id = robotpilots_proto_control_CommandRequest_deploy_cmd_tag;
-	message.command_request.cmd_id.deploy_cmd.enter = true;
+	message.command_request.has_deploy_cmd = true;
+	message.command_request.deploy_cmd.enter = true;
 	const auto frame = MakeFrame(message);
 
 	Module module;
@@ -147,12 +149,26 @@ ZTEST(communicator, encode_chassis_report_and_collect_pushed_chunks)
 	};
 	module.OutRaw >> collector;
 
-	const ChassisReport report{.Speed = Meter<float>{1.25F}};
+	const ChassisReport report{
+	    .Speed = {.X = Meter<float>{1.25F}, .Y = Meter<float>{2.5F}},
+	    .Rotation = {0.0F},
+	    .Spin = true,
+	};
+	const GimbalReport gimbal{
+	    .YawEncoder = Degree<float>{15.0F},
+	    .YawImu = Degree<float>{0.0F},
+	    .Pitch = Degree<float>{0.0F},
+	};
+	module.In.GimbalReport(gimbal);
+	frame.clear();
 	module.In.ChassisReport(report);
 
 	const auto message = DecodeOutputFrame(frame);
 	zassert_true(message.has_chassis_report, "chassis report was not encoded");
-	zassert_true(message.chassis_report.speed == report.Speed.Value, "chassis speed mismatch");
+	zassert_within(message.chassis_report.speed_x, report.Speed.X.Value, 1e-4F, "chassis speed_x mismatch");
+	zassert_within(message.chassis_report.speed_y, report.Speed.Y.Value, 1e-4F, "chassis speed_y mismatch");
+	zassert_within(message.chassis_report.yaw, -gimbal.YawEncoder.Value, 1e-4F, "chassis yaw mismatch");
+	zassert_equal(message.chassis_report.spin, report.Spin, "chassis spin mismatch");
 }
 
 ZTEST_SUITE(communicator, NULL, NULL, NULL, NULL, NULL);

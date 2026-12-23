@@ -36,13 +36,17 @@ Shooter<FricCount>::Shooter(const ShooterConfig<FricCount>& conf, std::index_seq
 template <std::size_t FricCount>
 void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSeconds)
 {
-	if (input.Command == breeze::models::FiringIntent::Sleep)
+	if (input.Command == FiringIntent::Sleep)
 	{
 		Reset();
+		_controlInfo.LastCommandSeq = input.CommandSeq;
 		return;
 	}
-	const bool singleRequested = input.Command == breeze::models::FiringIntent::Once &&
-	                             _controlInfo.LastCommand != breeze::models::FiringIntent::Once;
+	if (input.CommandSeq != _controlInfo.LastCommandSeq)
+	{
+		_controlInfo.LastCommandSeq = input.CommandSeq;
+		_controlInfo.RemainingBurst = input.BurstCount;
+	}
 	_controlInfo.LastCommand = input.Command;
 	if (_controlInfo.State == ShootState::Sleep)
 	{
@@ -64,15 +68,21 @@ void Shooter<FricCount>::Update(const ShooterInput<FricCount>& input, float dtSe
 	FeedCmd command{};
 	if (_controlInfo.State == ShootState::Running && fricReady && allowShoot)
 	{
-		if (singleRequested && _feed.GetStatus().State == FeedState::Running)
+		if (_controlInfo.RemainingBurst > 0U && _feed.GetStatus().State == FeedState::Running)
 		{
 			command.Command = FeedCommand::Single;
+			--_controlInfo.RemainingBurst;
 		}
-		else if (input.Command == breeze::models::FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
+		else if (input.Command == FiringIntent::Continuosly && feedTargetSpeed > 0.0f)
 		{
 			command.Command = FeedCommand::Repeat;
 			command.TargetSpeed = feedTargetSpeed;
 		}
+	}
+	// TODO: 统一热量超限/拨盘忙时 N 连发 (RemainingBurst > 1 与 == 1) 的丢弃或暂停补发策略
+	else if (input.Command == FiringIntent::Once && _controlInfo.RemainingBurst == 1U)
+	{
+		_controlInfo.RemainingBurst = 0U;
 	}
 	_feed.Update(_controlInfo.State, command, input.Feed, dtSeconds);
 	if (_controlInfo.State == ShootState::Init && fricReady && _feed.GetStatus().State == FeedState::Running &&

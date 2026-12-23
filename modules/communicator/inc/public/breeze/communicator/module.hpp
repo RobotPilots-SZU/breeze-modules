@@ -13,6 +13,7 @@
 
 #include "messages.hpp"
 #include <breeze/models/control.hpp>
+#include <breeze/models/device.hpp>
 #include <breeze/models/game.hpp>
 #include <breeze/models/id.hpp>
 #include <cstdint>
@@ -28,6 +29,10 @@ namespace breeze::communicator
 struct Output
 {
 	ramen::Pusher<messages::DeployCommand> DeployCommand;
+	ramen::Pusher<models::ShootCmd> ShootCmd;
+	ramen::Pusher<models::GimbalPrecisePostureCmd> GimbalPrecisePostureCmd;
+	ramen::Pusher<models::GimbalModeCmd> GimbalModeCmd;
+	ramen::Pusher<models::ChassisControlCmd> ChassisControlCmd;
 	ramen::Pusher<models::MotionMode> MotionMode;
 };
 /**
@@ -38,7 +43,8 @@ struct Input
 {
 	ramen::Pusher<models::RobotId> Id;
 	ramen::Pusher<messages::ModuleInfos> Modules;
-	ramen::Pusher<messages::ChassisReport> ChassisReport;
+	ramen::Pusher<models::ChassisReport> ChassisReport;
+	ramen::Pusher<models::GimbalReport> GimbalReport;
 	ramen::Pusher<messages::LegReport> LegReport;
 	ramen::Pusher<models::MotionMode> MotionMode;
 	ramen::Pusher<models::RobotInfos> AllyRobotInfos;

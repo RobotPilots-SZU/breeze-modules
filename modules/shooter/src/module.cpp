@@ -24,16 +24,35 @@ namespace breeze::shooter
 namespace
 {
 static_assert(
-    std::atomic<breeze::models::FiringIntent>::is_always_lock_free && std::atomic<float>::is_always_lock_free &&
-    std::atomic<std::uint16_t>::is_always_lock_free
+    std::atomic<FiringIntent>::is_always_lock_free && std::atomic<std::uint32_t>::is_always_lock_free &&
+    std::atomic<float>::is_always_lock_free && std::atomic<std::uint16_t>::is_always_lock_free
 );
+
+constexpr std::pair<FiringIntent, std::uint32_t> DecodeShootCmd(const breeze::models::ShootCmd& cmd) noexcept
+{
+	if (const auto* count = cmd.Count())
+	{
+		if (count->Value == 0U)
+		{
+			return {FiringIntent::Sleep, 0U};
+		}
+		return {FiringIntent::Once, count->Value};
+	}
+	if (const auto* constant = cmd.Constant())
+	{
+		return {constant->Enable ? FiringIntent::Continuosly : FiringIntent::Sleep, 0U};
+	}
+	return {FiringIntent::Sleep, 0U};
+}
 } // namespace
 
 template <std::size_t FricCount>
 struct Module<FricCount>::Impl
 {
 	Shooter<FricCount> Controller;
-	std::atomic<breeze::models::FiringIntent> Command{breeze::models::FiringIntent::Sleep};
+	std::atomic<FiringIntent> Command{FiringIntent::Sleep};
+	std::atomic<std::uint32_t> BurstCount{};
+	std::atomic<std::uint32_t> CommandSeq{};
 	etl::array<std::atomic<float>, FricCount> FricTargetSpeeds{};
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 	std::atomic<std::uint16_t> CurrentHeat{};
@@ -68,8 +87,11 @@ struct Module<FricCount>::Impl
 			return;
 		}
 
+		const std::uint32_t commandSeq = CommandSeq.load(std::memory_order_acquire);
 		ShooterInput<FricCount> input{
 		    .Command = Command.load(std::memory_order_relaxed),
+		    .BurstCount = BurstCount.load(std::memory_order_relaxed),
+		    .CommandSeq = commandSeq,
 #ifdef CONFIG_BREEZE_MODULE_SHOOTER_HEAT_LIMITER
 		    .CurrentHeat = {CurrentHeat.load(std::memory_order_relaxed)},
 		    .HeatLimit = {HeatLimit.load(std::memory_order_relaxed)},
@@ -109,9 +131,12 @@ template <std::size_t FricCount>
 template <std::size_t... Indices>
 Module<FricCount>::Module(const ShooterConfig<FricCount>& config, std::index_sequence<Indices...>)
     : In{.Tick = [this]() { _impl->Update(*this); },
-         .Command = [this](
-                        const breeze::models::FiringIntent& command
-                    ) { _impl->Command.store(command, std::memory_order_relaxed); },
+         .Command = [this](const breeze::models::ShootCmd& command) {
+	         const auto [intent, count] = DecodeShootCmd(command);
+	         _impl->Command.store(intent, std::memory_order_relaxed);
+	         _impl->BurstCount.store(count, std::memory_order_relaxed);
+	         _impl->CommandSeq.fetch_add(1U, std::memory_order_release);
+         },
          .FricTargetSpeeds = {{[this](const breeze::models::Rpm<float>& speed) {
 	         _impl->FricTargetSpeeds[Indices].store(speed.Value, std::memory_order_relaxed);
          }...}},

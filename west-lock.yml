@@ -27,7 +27,7 @@ manifest:
     path: zephyr-extras/nanopb
   - name: rp-proto
     url: https://github.com/RobotPilots-SZU/rp-proto
-    revision: 4025d6a1a1c9134ce6929425a22056b482e13719
+    revision: 8ee9fb094a09863c4ed5a15896c6a87640de46ae
     path: zephyr-extras/rp-proto
   - name: etl
     url: https://github.com/ETLCPP/etl.git
